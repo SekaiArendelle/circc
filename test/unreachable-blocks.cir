@@ -1,0 +1,79 @@
+// RUN: %circc translate --language=c++23 --input=%s --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 %t.cpp %S/Inputs/unreachable-blocks-check.cpp -o %t.exe
+// RUN: %t.exe
+
+!i = !cir.int<s, 32>
+module {
+// CHECK: #include <stdint.h>
+  cir.func private @identity(!i) -> !i
+// CHECK-NEXT: int32_t identity(int32_t);
+
+// MLIR does not check dominance in unreachable blocks, so these mutually
+// dependent SSA call results are valid but must not constrain lowering.
+  cir.func @dead_cycle(%value: !i) -> !i {
+    cir.return %value : !i
+  ^dead_left:
+    %left = cir.call @identity(%right) : (!i) -> !i
+    cir.return %left : !i
+  ^dead_right:
+    %right = cir.call @identity(%left) : (!i) -> !i
+    cir.return %right : !i
+  }
+// CHECK-NEXT: int32_t dead_cycle(int32_t v1) {
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+// Dominance is also unchecked for a forward SSA use within one dead block.
+  cir.func @dead_forward(%value: !i) -> !i {
+    cir.return %value : !i
+  ^dead:
+    %result = cir.call @identity(%later) : (!i) -> !i
+    %later = cir.const #cir.int<99> : !i
+    cir.return %result : !i
+  }
+// CHECK-NEXT: int32_t dead_forward(int32_t v1) {
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+// A disconnected cycle remains unreachable even when it has predecessors and
+// block arguments. It must not leave declarations, copies, or labels behind.
+  cir.func @dead_self_loop(%value: !i) -> !i {
+    cir.return %value : !i
+  ^dead_loop(%left: !i, %right: !i):
+    cir.br ^dead_loop(%right, %left : !i, !i)
+  }
+// CHECK-NEXT: int32_t dead_self_loop(int32_t v1) {
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+// The definition dominates the use despite their reverse layout. Dead blocks
+// between the live blocks must not affect value names or label numbering.
+  cir.func @reachable_reverse_layout(%value: !i) -> !i {
+    cir.br ^definition
+  ^dead_before:
+    %unused = cir.const #cir.int<17> : !i
+    cir.return %unused : !i
+  ^use:
+    %result = cir.call @identity(%defined) : (!i) -> !i
+    cir.return %result : !i
+  ^dead_between:
+    %dead_result = cir.call @identity(%value) : (!i) -> !i
+    cir.return %dead_result : !i
+  ^definition:
+    %defined = cir.call @identity(%value) : (!i) -> !i
+    cir.br ^use
+  }
+// CHECK-NEXT: int32_t reachable_reverse_layout(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = identity(v3);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v3 = identity(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

@@ -1,0 +1,162 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -DPOINTERS_BLOCKS %t.cpp %S/Inputs/pointers-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -DPOINTERS_BLOCKS %t.cpp %S/Inputs/pointers-check.cpp -o %t.exe
+// RUN: %t.exe
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+
+!i = !cir.int<s, 32>
+!p = !cir.ptr<!i>
+!pp = !cir.ptr<!p>
+module {
+  // Multiple blocks elsewhere in this module also put this single-block
+  // function into declare-at-top mode.
+  cir.func @pointer_top_load_store(%address: !p, %value: !i) -> !i {
+    cir.store %value, %address : !i, !p
+    %result = cir.load %address : !p, !i
+    cir.return %result : !i
+  }
+// CHECK-NEXT: int32_t pointer_top_load_store(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   v3 = *v1;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @pointer_block_update(%address: !p, %value: !i) -> !i {
+    cir.br ^memory(%address, %value : !p, !i)
+  ^memory(%target: !p, %incoming: !i):
+    %before = cir.load %target : !p, !i
+    cir.store %incoming, %target : !i, !p
+    cir.br ^exit(%before : !i)
+  ^exit(%result: !i):
+    cir.return %result : !i
+  }
+// CHECK-NEXT: int32_t pointer_block_update(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t* v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   v3 = (int32_t*) v1;
+// CHECK-NEXT:   v4 = (int32_t) v2;
+// CHECK-NEXT:   v7 = v3;
+// CHECK-NEXT:   v8 = v4;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v5 = *v7;
+// CHECK-NEXT:   *v7 = v8;
+// CHECK-NEXT:   v6 = (int32_t) v5;
+// CHECK-NEXT:   v9 = v6;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v9;
+// CHECK-NEXT: }
+
+  cir.func @pointer_block_retarget(%slot: !pp, %replacement: !p,
+                                   %value: !i) -> !p {
+    cir.br ^memory(%slot, %replacement : !pp, !p)
+  ^memory(%target: !pp, %next: !p):
+    %previous = cir.load %target : !pp, !p
+    cir.store %next, %target : !p, !pp
+    cir.store %value, %previous : !i, !p
+    cir.br ^exit(%previous : !p)
+  ^exit(%result: !p):
+    cir.return %result : !p
+  }
+// CHECK-NEXT: int32_t* pointer_block_retarget(int32_t** v1, int32_t* v2, int32_t v3) {
+// CHECK-NEXT:   int32_t** v4;
+// CHECK-NEXT:   int32_t* v5;
+// CHECK-NEXT:   int32_t* v6;
+// CHECK-NEXT:   int32_t* v7;
+// CHECK-NEXT:   int32_t** v8;
+// CHECK-NEXT:   int32_t* v9;
+// CHECK-NEXT:   int32_t* v10;
+// CHECK-NEXT:   v4 = (int32_t**) v1;
+// CHECK-NEXT:   v5 = (int32_t*) v2;
+// CHECK-NEXT:   v8 = v4;
+// CHECK-NEXT:   v9 = v5;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v6 = *v8;
+// CHECK-NEXT:   *v8 = v9;
+// CHECK-NEXT:   *v6 = v3;
+// CHECK-NEXT:   v7 = (int32_t*) v6;
+// CHECK-NEXT:   v10 = v7;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: }
+
+  // Swapping the pointer block arguments requires materialized parallel copies.
+  cir.func @pointer_block_swap(%left: !p, %right: !p) -> !i {
+    %first = cir.const #cir.bool<true> : !cir.bool
+    cir.br ^loop(%left, %right, %first : !p, !p, !cir.bool)
+  ^loop(%a: !p, %b: !p, %again: !cir.bool):
+    cir.brcond %again ^body, ^exit(%a, %b : !p, !p)
+  ^body:
+    %last = cir.const #cir.bool<false> : !cir.bool
+    cir.br ^loop(%b, %a, %last : !p, !p, !cir.bool)
+  ^exit(%source: !p, %destination: !p):
+    %value = cir.load %source : !p, !i
+    cir.store %value, %destination : !i, !p
+    cir.return %value : !i
+  }
+// CHECK-NEXT: int32_t pointer_block_swap(int32_t* v1, int32_t* v2) {
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t* v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   int32_t* v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   bool v9;
+// CHECK-NEXT:   int32_t* v10;
+// CHECK-NEXT:   int32_t* v11;
+// CHECK-NEXT:   bool v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t* v14;
+// CHECK-NEXT:   int32_t* v15;
+// CHECK-NEXT:   bool v16;
+// CHECK-NEXT:   int32_t* v17;
+// CHECK-NEXT:   int32_t* v18;
+// CHECK-NEXT:   v3 = true;
+// CHECK-NEXT:   v4 = (int32_t*) v1;
+// CHECK-NEXT:   v5 = (int32_t*) v2;
+// CHECK-NEXT:   v6 = (bool) v3;
+// CHECK-NEXT:   v14 = v4;
+// CHECK-NEXT:   v15 = v5;
+// CHECK-NEXT:   v16 = v6;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v7 = (int32_t*) v14;
+// CHECK-NEXT:   v8 = (int32_t*) v15;
+// CHECK-NEXT:   if (v16) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     v17 = v7;
+// CHECK-NEXT:     v18 = v8;
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v9 = false;
+// CHECK-NEXT:   v10 = (int32_t*) v15;
+// CHECK-NEXT:   v11 = (int32_t*) v14;
+// CHECK-NEXT:   v12 = (bool) v9;
+// CHECK-NEXT:   v14 = v10;
+// CHECK-NEXT:   v15 = v11;
+// CHECK-NEXT:   v16 = v12;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v13 = *v17;
+// CHECK-NEXT:   *v18 = v13;
+// CHECK-NEXT:   return v13;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

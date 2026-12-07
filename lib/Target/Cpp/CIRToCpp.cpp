@@ -7,12 +7,15 @@
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/EmitC/IR/EmitC.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/RegionGraphTraits.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Support/LLVM.h"
 #include "mlir/Target/Cpp/CppEmitter.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -130,11 +133,19 @@ getLValue(mlir::Value address, mlir::Operation *context,
                        "lvalue");
     return mlir::failure();
   }
-  mlir::OperationState state(context->getLoc(),
-                             mlir::emitc::DereferenceOp::getOperationName());
-  state.addOperands(*mapped);
-  state.addTypes(mlir::emitc::LValueType::get(pointer.getPointee()));
-  return builder.create(state)->getResult(0);
+  // Keep the always-inline dereference inside an expression so it is emitted
+  // only at its use.
+  auto lvalueType = mlir::emitc::LValueType::get(pointer.getPointee());
+  auto expression = mlir::emitc::ExpressionOp::create(
+      builder, context->getLoc(), lvalueType, mlir::ValueRange{*mapped});
+  mlir::OpBuilder::InsertionGuard guard(builder);
+  mlir::Block &body = expression.createBody();
+  builder.setInsertionPointToStart(&body);
+  auto dereference = mlir::emitc::DereferenceOp::create(
+      builder, context->getLoc(), lvalueType, body.getArgument(0));
+  mlir::emitc::YieldOp::create(builder, context->getLoc(),
+                               dereference.getResult());
+  return expression.getResult();
 }
 
 // targetType must be the converted type of the source constant. Null pointers
@@ -431,6 +442,100 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
   return mlir::success();
 }
 
+mlir::LogicalResult
+lowerOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
+               llvm::DenseMap<mlir::Value, mlir::Value> &values,
+               llvm::DenseMap<mlir::Value, mlir::Value> &addressedObjects,
+               const llvm::DenseMap<mlir::Block *, mlir::Block *> &blocks) {
+  if (auto constant = mlir::dyn_cast<cir::ConstantOp>(operation))
+    return lowerConstant(constant, builder, values);
+  if (auto alloca = mlir::dyn_cast<cir::AllocaOp>(operation))
+    return lowerAlloca(alloca, builder, values, addressedObjects);
+  if (auto getGlobal = mlir::dyn_cast<cir::GetGlobalOp>(operation))
+    return lowerGetGlobal(getGlobal, builder, values, addressedObjects);
+  if (auto store = mlir::dyn_cast<cir::StoreOp>(operation))
+    return lowerStore(store, builder, values, addressedObjects);
+  if (auto load = mlir::dyn_cast<cir::LoadOp>(operation))
+    return lowerLoad(load, builder, values, addressedObjects);
+  if (auto call = mlir::dyn_cast<cir::CallOp>(operation))
+    return lowerCall(call, builder, values);
+  if (auto branch = mlir::dyn_cast<cir::BrOp>(operation)) {
+    llvm::SmallVector<mlir::Value> operands;
+    if (mlir::failed(lowerBranchOperands(branch.getDestOperands(), branch,
+                                         builder, values, operands)))
+      return mlir::failure();
+    mlir::cf::BranchOp::create(builder, branch.getLoc(),
+                               blocks.lookup(branch.getDest()), operands);
+    return mlir::success();
+  }
+  if (auto branch = mlir::dyn_cast<cir::BrCondOp>(operation)) {
+    auto condition = lookup(branch.getCond(), branch, values);
+    llvm::SmallVector<mlir::Value> trueOperands, falseOperands;
+    if (mlir::failed(condition) ||
+        mlir::failed(lowerBranchOperands(branch.getDestOperandsTrue(), branch,
+                                         builder, values, trueOperands)) ||
+        mlir::failed(lowerBranchOperands(branch.getDestOperandsFalse(), branch,
+                                         builder, values, falseOperands)))
+      return mlir::failure();
+    mlir::cf::CondBranchOp::create(
+        builder, branch.getLoc(), *condition,
+        blocks.lookup(branch.getDestTrue()), trueOperands,
+        blocks.lookup(branch.getDestFalse()), falseOperands);
+    return mlir::success();
+  }
+  if (auto returnOp = mlir::dyn_cast<cir::ReturnOp>(operation))
+    return lowerReturn(returnOp, builder, values);
+  return operation.emitError("unsupported operation for C++ translation");
+}
+
+mlir::LogicalResult lowerFunctionBody(cir::FuncOp function,
+                                      mlir::emitc::FuncOp targetFunction,
+                                      mlir::OpBuilder &builder) {
+  mlir::OpBuilder::InsertionGuard guard(builder);
+  llvm::DenseMap<mlir::Value, mlir::Value> values;
+  llvm::DenseMap<mlir::Value, mlir::Value> addressedObjects;
+  llvm::DenseMap<mlir::Block *, mlir::Block *> blocks;
+
+  // Only reachable blocks have SSA dominance constraints. Omit unreachable
+  // blocks, which may contain forward uses or cyclic SSA dependencies.
+  llvm::ReversePostOrderTraversal<mlir::Block *> order(
+      &function.getBody().front());
+  llvm::SmallPtrSet<mlir::Block *, 16> reachable(order.begin(), order.end());
+  // Preserve source layout for the emitted labels independently of the order
+  // in which definitions are translated.
+  for (mlir::Block &sourceBlock : function.getBody()) {
+    if (!reachable.contains(&sourceBlock))
+      continue;
+    llvm::SmallVector<mlir::Type> argumentTypes;
+    llvm::SmallVector<mlir::Location> locations;
+    for (mlir::BlockArgument argument : sourceBlock.getArguments()) {
+      auto type = convertType(argument.getType(), function, builder);
+      if (mlir::failed(type))
+        return mlir::failure();
+      argumentTypes.push_back(*type);
+      locations.push_back(argument.getLoc());
+    }
+    mlir::Block *targetBlock = builder.createBlock(
+        &targetFunction.getBody(), {}, argumentTypes, locations);
+    blocks[&sourceBlock] = targetBlock;
+    for (auto [source, target] : llvm::zip_equal(sourceBlock.getArguments(),
+                                                 targetBlock->getArguments()))
+      values[source] = target;
+  }
+
+  // In verified reachable CFGs, operation results dominate their uses. Reverse
+  // postorder visits those definitions first; loop-carried values are already
+  // mapped through block arguments.
+  for (mlir::Block *sourceBlock : order) {
+    builder.setInsertionPointToEnd(blocks.lookup(sourceBlock));
+    for (mlir::Operation &operation : *sourceBlock)
+      if (mlir::failed(lowerOperation(operation, builder, values,
+                                      addressedObjects, blocks)))
+        return mlir::failure();
+  }
+  return mlir::success();
+}
+
 mlir::LogicalResult lowerFunction(cir::FuncOp function,
                                   mlir::OpBuilder &builder,
                                   clang::IdentifierTable &identifiers) {
@@ -489,101 +594,7 @@ mlir::LogicalResult lowerFunction(cir::FuncOp function,
   if (function.isDeclaration())
     return mlir::success();
 
-  llvm::DenseMap<mlir::Value, mlir::Value> values;
-  llvm::DenseMap<mlir::Value, mlir::Value> addressedObjects;
-
-  mlir::OpBuilder::InsertionGuard guard(builder);
-  llvm::DenseMap<mlir::Block *, mlir::Block *> blocks;
-  llvm::SmallVector<mlir::Block *> pending;
-  for (mlir::Block &sourceBlock : function.getBody()) {
-    llvm::SmallVector<mlir::Type> argumentTypes;
-    for (mlir::BlockArgument argument : sourceBlock.getArguments()) {
-      auto type = convertType(argument.getType(), function, builder);
-      if (mlir::failed(type))
-        return mlir::failure();
-      argumentTypes.push_back(*type);
-    }
-    llvm::SmallVector<mlir::Location> locations(argumentTypes.size(),
-                                                function.getLoc());
-    mlir::Block *targetBlock = builder.createBlock(
-        &targetFunction.getBody(), {}, argumentTypes, locations);
-    blocks[&sourceBlock] = targetBlock;
-    pending.push_back(&sourceBlock);
-    for (auto [source, target] : llvm::zip_equal(sourceBlock.getArguments(),
-                                                 targetBlock->getArguments()))
-      values[source] = target;
-  }
-
-  // Block layout need not follow SSA definition order. Lower a block once all
-  // values it uses from other blocks have been translated.
-  while (!pending.empty()) {
-    auto ready = llvm::find_if(pending, [&](mlir::Block *block) {
-      return llvm::all_of(block->getOperations(), [&](mlir::Operation &op) {
-        return llvm::all_of(op.getOperands(), [&](mlir::Value operand) {
-          return values.contains(operand) ||
-                 (operand.getDefiningOp() &&
-                  operand.getDefiningOp()->getBlock() == block);
-        });
-      });
-    });
-    if (ready == pending.end())
-      return function.emitError(
-          "cannot order blocks with cyclic SSA dependencies");
-    mlir::Block *sourceBlock = *ready;
-    pending.erase(ready);
-    builder.setInsertionPointToEnd(blocks.lookup(sourceBlock));
-    for (mlir::Operation &operation : sourceBlock->getOperations()) {
-      if (auto constant = mlir::dyn_cast<cir::ConstantOp>(operation)) {
-        if (mlir::failed(lowerConstant(constant, builder, values)))
-          return mlir::failure();
-      } else if (auto alloca = mlir::dyn_cast<cir::AllocaOp>(operation)) {
-        if (mlir::failed(
-                lowerAlloca(alloca, builder, values, addressedObjects)))
-          return mlir::failure();
-      } else if (auto getGlobal = mlir::dyn_cast<cir::GetGlobalOp>(operation)) {
-        if (mlir::failed(
-                lowerGetGlobal(getGlobal, builder, values, addressedObjects)))
-          return mlir::failure();
-      } else if (auto store = mlir::dyn_cast<cir::StoreOp>(operation)) {
-        if (mlir::failed(lowerStore(store, builder, values, addressedObjects)))
-          return mlir::failure();
-      } else if (auto load = mlir::dyn_cast<cir::LoadOp>(operation)) {
-        if (mlir::failed(lowerLoad(load, builder, values, addressedObjects)))
-          return mlir::failure();
-      } else if (auto call = mlir::dyn_cast<cir::CallOp>(operation)) {
-        if (mlir::failed(lowerCall(call, builder, values)))
-          return mlir::failure();
-      } else if (auto branch = mlir::dyn_cast<cir::BrOp>(operation)) {
-        llvm::SmallVector<mlir::Value> operands;
-        if (mlir::failed(lowerBranchOperands(branch.getDestOperands(), branch,
-                                             builder, values, operands)))
-          return mlir::failure();
-        mlir::cf::BranchOp::create(builder, branch.getLoc(),
-                                   blocks.lookup(branch.getDest()), operands);
-      } else if (auto branch = mlir::dyn_cast<cir::BrCondOp>(operation)) {
-        auto condition = lookup(branch.getCond(), branch, values);
-        llvm::SmallVector<mlir::Value> trueOperands, falseOperands;
-        if (mlir::failed(condition) ||
-            mlir::failed(lowerBranchOperands(branch.getDestOperandsTrue(),
-                                             branch, builder, values,
-                                             trueOperands)) ||
-            mlir::failed(lowerBranchOperands(branch.getDestOperandsFalse(),
-                                             branch, builder, values,
-                                             falseOperands)))
-          return mlir::failure();
-        mlir::cf::CondBranchOp::create(
-            builder, branch.getLoc(), *condition,
-            blocks.lookup(branch.getDestTrue()), trueOperands,
-            blocks.lookup(branch.getDestFalse()), falseOperands);
-      } else if (auto returnOp = mlir::dyn_cast<cir::ReturnOp>(operation)) {
-        if (mlir::failed(lowerReturn(returnOp, builder, values)))
-          return mlir::failure();
-      } else {
-        return operation.emitError("unsupported operation for C++ translation");
-      }
-    }
-  }
-  return mlir::success();
+  return lowerFunctionBody(function, targetFunction, builder);
 }
 
 mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>>

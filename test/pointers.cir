@@ -1,0 +1,66 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 %t.cpp %S/Inputs/pointers-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 %t.cpp %S/Inputs/pointers-check.cpp -o %t.exe
+// RUN: %t.exe
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+
+!i = !cir.int<s, 32>
+!p = !cir.ptr<!i>
+!pp = !cir.ptr<!p>
+module {
+  cir.func @pointer_load(%address: !p) -> !i {
+    %value = cir.load %address : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NEXT: int32_t pointer_load(int32_t* v1) {
+// CHECK-NEXT:   int32_t v2 = *v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @pointer_store(%address: !p, %value: !i) -> !i {
+    cir.store %value, %address : !i, !p
+    %result = cir.load %address : !p, !i
+    cir.return %result : !i
+  }
+// CHECK-NEXT: int32_t pointer_store(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   int32_t v3 = *v1;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @pointer_alias_update(%address: !p, %alias: !p, %saved: !p,
+                                 %value: !i) -> !i {
+    %before = cir.load %address : !p, !i
+    cir.store %value, %alias : !i, !p
+    cir.store %before, %saved : !i, !p
+    %after = cir.load %address : !p, !i
+    cir.return %after : !i
+  }
+// CHECK-NEXT: int32_t pointer_alias_update(int32_t* v1, int32_t* v2, int32_t* v3, int32_t v4) {
+// CHECK-NEXT:   int32_t v5 = *v1;
+// CHECK-NEXT:   *v2 = v4;
+// CHECK-NEXT:   *v3 = v5;
+// CHECK-NEXT:   int32_t v6 = *v1;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_retarget(%slot: !pp, %replacement: !p, %value: !i) -> !p {
+    %previous = cir.load %slot : !pp, !p
+    cir.store %replacement, %slot : !p, !pp
+    cir.store %value, %previous : !i, !p
+    cir.return %previous : !p
+  }
+// CHECK-NEXT: int32_t* pointer_retarget(int32_t** v1, int32_t* v2, int32_t v3) {
+// CHECK-NEXT:   int32_t* v4 = *v1;
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   *v4 = v3;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}
