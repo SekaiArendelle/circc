@@ -1,0 +1,60 @@
+# The native region control-flow verifier rejects SWITCH-YIELD and CASE-YIELD
+# before project validation. CONTINUE-NO-LOOP reaches the native ancestor
+# constraint first. Preserve these specific verifier rejections below.
+
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (range, [#cir.int<1> : !i, #cir.int<3> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i, %address: !cir.ptr<!i>) { cir.switch (%arg : !i) { cir.store %arg, %address : !i, !cir.ptr<!i> cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PRECASE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.scope { cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NONDIRECT-SCOPE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<0> : !i]) { cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NONDIRECT-CASE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.br ^cases ^cases: cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SWITCH-BLOCKS
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.break } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SWITCH-END
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.yield %arg : !i } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SWITCH-YIELD
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<1> : !i]) { ^entry(%v: !i): cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CASE-ENTRY-ARGS
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<1> : !i]) { cir.yield %arg : !i } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CASE-YIELD
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (default, []) { cir.break } cir.case (default, []) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DUPLICATE-DEFAULT
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<-1> : !i]) { cir.break } cir.case (anyof, [#cir.int<2> : !i, #cir.int<-1> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DUPLICATE-LABEL
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, []) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=EQUAL-ARITY
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (anyof, []) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ANYOF-EMPTY
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (default, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DEFAULT-VALUES
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<1> : !u]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CASE-TYPE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [1 : i32]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CASE-ATTRIBUTE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f() { cir.case (default, []) { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ORPHAN-CASE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (default, []) { cir.continue } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CONTINUE-NO-LOOP
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch.flat %arg : !i, ^done [0: ^done, 0: ^done] ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-DUPLICATE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch.flat %arg : !i, ^done [0: ^matched(%arg : !i)] ^matched: cir.br ^done ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-CASE-ARITY
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch.flat %arg : !i, ^fallback [0: ^done] ^fallback(%v: !i): cir.br ^done ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-DEFAULT-ARITY
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch.flat %arg : !i, ^done [0: ^matched(%arg : !i)] ^matched(%v: !u): cir.br ^done ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-CASE-TYPE
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> module { cir.func @f(%arg: !i) { cir.switch.flat %arg : !i, ^fallback(%arg : !i) [0: ^done] ^fallback(%v: !u): cir.br ^done ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-DEFAULT-TYPE
+
+# Custom case syntax constructs matching lists. Generic properties let these
+# payloads vary the case value/destination and operand group counts separately.
+# RUN: echo '!i = !cir.int<s, 32> module { cir.func @f(%arg: !i) { "cir.switch.flat"(%arg)[^done, ^done] <{caseValues = [#cir.int<0> : !i, #cir.int<1> : !i], case_operand_segments = array<i32: 0>, operandSegmentSizes = array<i32: 1, 0, 0>}> : (!i) -> () ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-VALUES-DESTINATIONS
+# RUN: echo '!i = !cir.int<s, 32> module { cir.func @f(%arg: !i) { "cir.switch.flat"(%arg)[^done, ^done] <{caseValues = [#cir.int<0> : !i], case_operand_segments = array<i32: 0, 0>, operandSegmentSizes = array<i32: 1, 0, 0>}> : (!i) -> () ^done: cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FLAT-CASE-GROUPS
+# RUN: echo '!i = !cir.int<s, 7> module { cir.func @f(%arg: !i) { cir.switch (%arg : !i) { cir.case (equal, [#cir.int<1> : !i]) { cir.break } cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SELECTOR-WIDTH
+
+# RANGE: error: only equal, anyof, and default switch cases are supported
+# PRECASE: error: switch body may contain only direct cases
+# NONDIRECT-SCOPE: error: switch body may contain only direct cases
+# NONDIRECT-CASE: error: case must be a direct child of a switch
+# SWITCH-BLOCKS: error: switch body must be one nonempty block without entry arguments
+# SWITCH-END: error: switch body must end with an operand-free yield
+# SWITCH-YIELD: error: 'cir.switch' op along control flow edge from Operation cir.yield to Operation cir.switch: region branch point has 1 operands, but region successor needs 0 inputs
+# CASE-ENTRY-ARGS: error: structured region entry arguments are not supported
+# CASE-YIELD: error: 'cir.case' op along control flow edge from Operation cir.yield to Operation cir.case: region branch point has 1 operands, but region successor needs 0 inputs
+# DUPLICATE-DEFAULT: error: switch permits one default case with no values
+# DUPLICATE-LABEL: error: duplicate switch case value
+# EQUAL-ARITY: error: equal switch case requires exactly one value
+# ANYOF-EMPTY: error: anyof switch case requires at least one value
+# DEFAULT-VALUES: error: switch permits one default case with no values
+# CASE-TYPE: error: switch case values must be CIR integers of the selector type
+# CASE-ATTRIBUTE: error: switch case values must be CIR integers of the selector type
+# ORPHAN-CASE: error: case must be a direct child of a switch
+# CONTINUE-NO-LOOP: error: 'cir.continue' op expects ancestor op to be one of 'cir.while, cir.do, cir.for'
+# FLAT-DUPLICATE: error: duplicate switch case value
+# FLAT-CASE-ARITY: error: flat switch edge operands must match destination arguments
+# FLAT-DEFAULT-ARITY: error: flat switch edge operands must match destination arguments
+# FLAT-CASE-TYPE: error: flat switch edge operands must match destination arguments
+# FLAT-DEFAULT-TYPE: error: flat switch edge operands must match destination arguments
+# FLAT-VALUES-DESTINATIONS: error: flat switch case values, destinations, and operand groups must match
+# FLAT-CASE-GROUPS: error: flat switch case values, destinations, and operand groups must match
+# SELECTOR-WIDTH: error: switch selector must be a fundamental 8/16/32/64-bit CIR integer

@@ -29,7 +29,7 @@
 // STEP: error: loop step region must end with cir.yield
 // TERNARY: error: ternary region must end with cir.yield
 // YIELD: error: only the last block of this region may yield during CIR preparation
-// EXIT: error: break and continue are supported only in loop bodies
+// EXIT: error: break and continue targeting a loop are supported only in its body
 
 !i = !cir.int<s, 32>
 !p = !cir.ptr<!i>

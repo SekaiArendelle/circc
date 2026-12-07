@@ -7,21 +7,35 @@
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
 #include "clang/CIR/Dialect/Passes.h"
 
+#include "mlir/IR/Block.h"
+#include "mlir/IR/Builders.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
 
 #include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 
+#include <cstdint>
 #include <utility>
 
 namespace {
 
-enum class RegionKind { Function, Scope, If, Ternary, Condition, Body, Step };
+enum class RegionKind {
+  Function,
+  Scope,
+  If,
+  Ternary,
+  Condition,
+  Body,
+  Step,
+  Case
+};
 
 bool isSupportedScalar(mlir::Type type) {
   if (auto integer = mlir::dyn_cast<cir::IntType>(type))
@@ -118,23 +132,27 @@ void foldConstantAlloca(cir::AllocaOp alloca, mlir::DominanceInfo &dominance) {
 
 bool isSupportedStructured(mlir::Operation *operation) {
   return mlir::isa<cir::ScopeOp, cir::IfOp, cir::TernaryOp, cir::WhileOp,
-                   cir::DoWhileOp, cir::ForOp>(operation);
+                   cir::DoWhileOp, cir::ForOp, cir::SwitchOp>(operation);
 }
 
-mlir::LogicalResult checkLoopExit(mlir::Operation *operation) {
-  // The upstream loop pattern rewrites exits only in the loop body. An
-  // ancestor-loop trait alone also admits exits in conditions and steps.
+mlir::LogicalResult checkStructuredExit(mlir::Operation *operation) {
+  // Break targets the nearest loop or switch; continue skips switches. The
+  // upstream loop pattern rewrites exits only in its body, not cond or step.
   for (mlir::Region *region = operation->getParentRegion(); region;
        region = region->getParentOp()->getParentRegion()) {
+    if (mlir::isa<cir::BreakOp>(operation) &&
+        mlir::isa<cir::SwitchOp>(region->getParentOp()))
+      return mlir::success();
     if (auto loop =
             mlir::dyn_cast<cir::LoopOpInterface>(region->getParentOp())) {
       if (region == &loop.getBody())
         return mlir::success();
       return operation->emitError(
-          "break and continue are supported only in loop bodies");
+          "break and continue targeting a loop are supported only in its body");
     }
   }
-  return operation->emitError("break and continue require a supported loop");
+  return operation->emitError(
+      "break requires a supported loop or switch; continue requires a loop");
 }
 
 mlir::LogicalResult checkRegion(mlir::Region &region, RegionKind kind,
@@ -158,8 +176,9 @@ mlir::LogicalResult checkRegion(mlir::Region &region, RegionKind kind,
         return yield.emitError(
             "yield is not supported in a loop condition region");
       // Scope/if/ternary flattening rewrites only the last block's yield.
-      // Loop bodies are different: the loop pattern rewrites every yield.
-      if (kind != RegionKind::Body && &block != &region.back())
+      // Loop and case bodies rewrite every yield.
+      if (kind != RegionKind::Body && kind != RegionKind::Case &&
+          &block != &region.back())
         return yield.emitError("only the last block of this region may yield "
                                "during CIR preparation");
       if (!llvm::equal(yield.getOperandTypes(), results))
@@ -181,6 +200,183 @@ mlir::LogicalResult checkRegion(mlir::Region &region, RegionKind kind,
   if (kind == RegionKind::Ternary && !mlir::isa<cir::YieldOp>(last))
     return last->emitError("ternary region must end with cir.yield");
   return mlir::success();
+}
+
+mlir::LogicalResult checkSwitchValues(mlir::Operation *operation,
+                                      mlir::ArrayAttr values,
+                                      cir::IntType selectorType,
+                                      llvm::DenseSet<llvm::APInt> &seen) {
+  for (mlir::Attribute value : values) {
+    auto integer = mlir::dyn_cast<cir::IntAttr>(value);
+    if (!integer || integer.getType() != selectorType ||
+        integer.getValue().getBitWidth() != selectorType.getWidth())
+      return operation->emitError(
+          "switch case values must be CIR integers of the selector type");
+    if (!seen.insert(integer.getValue()).second)
+      return operation->emitError("duplicate switch case value");
+  }
+  return mlir::success();
+}
+
+mlir::LogicalResult checkSwitch(cir::SwitchOp switchOp) {
+  if (switchOp->getNumOperands() != 1 || switchOp->getNumRegions() != 1 ||
+      switchOp->getNumResults() != 0 || switchOp->getNumSuccessors() != 0 ||
+      !hasOnlyAttributes(switchOp, {"all_enum_cases_covered"}))
+    return switchOp.emitError("unsupported switch shape or attributes");
+  auto selectorType =
+      mlir::dyn_cast<cir::IntType>(switchOp->getOperand(0).getType());
+  if (!selectorType || !isSupportedScalar(selectorType))
+    return switchOp.emitError(
+        "switch selector must be a fundamental 8/16/32/64-bit CIR integer");
+
+  // isSimpleForm() checks only the first block. FlattenCFG also assumes every
+  // case has a following operation and an argument-free, nonempty entry.
+  mlir::Region &body = switchOp.getBody();
+  if (!body.hasOneBlock() || body.front().empty() ||
+      body.front().getNumArguments() != 0)
+    return switchOp.emitError(
+        "switch body must be one nonempty block without entry arguments");
+  auto yield = mlir::dyn_cast<cir::YieldOp>(body.front().back());
+  if (!yield || yield->getNumOperands() != 0)
+    return switchOp.emitError(
+        "switch body must end with an operand-free yield");
+
+  bool hasDefault = false;
+  llvm::DenseSet<llvm::APInt> seen;
+  for (mlir::Operation &nested : body.front().without_terminator()) {
+    auto caseOp = mlir::dyn_cast<cir::CaseOp>(nested);
+    if (!caseOp)
+      return nested.emitError("switch body may contain only direct cases");
+    if (caseOp->getNumOperands() != 0 || caseOp->getNumResults() != 0 ||
+        caseOp->getNumSuccessors() != 0 || caseOp->getNumRegions() != 1 ||
+        !hasOnlyAttributes(caseOp, {"value", "kind"}))
+      return caseOp.emitError("unsupported switch case shape or attributes");
+    mlir::ArrayAttr values = caseOp.getProperties().value;
+    cir::CaseOpKindAttr kind = caseOp.getProperties().kind;
+    if (!values || !kind)
+      return caseOp.emitError("switch case requires kind and value attributes");
+    if (kind.getValue() == cir::CaseOpKind::Equal) {
+      if (values.size() != 1)
+        return caseOp.emitError("equal switch case requires exactly one value");
+    } else if (kind.getValue() == cir::CaseOpKind::Anyof) {
+      if (values.empty())
+        return caseOp.emitError(
+            "anyof switch case requires at least one value");
+    } else if (kind.getValue() == cir::CaseOpKind::Default) {
+      if (!values.empty() || hasDefault)
+        return caseOp.emitError(
+            "switch permits one default case with no values");
+      hasDefault = true;
+    } else {
+      return caseOp.emitError(
+          "only equal, anyof, and default switch cases are supported");
+    }
+    if (mlir::failed(checkSwitchValues(caseOp, values, selectorType, seen)) ||
+        mlir::failed(checkRegion(caseOp.getCaseRegion(), RegionKind::Case)))
+      return mlir::failure();
+  }
+  return mlir::success();
+}
+
+mlir::LogicalResult checkFlatSwitch(cir::SwitchFlatOp switchOp) {
+  if (switchOp->getNumRegions() != 0 || switchOp->getNumResults() != 0 ||
+      switchOp->getNumSuccessors() == 0 ||
+      !switchOp->getParentOfType<cir::FuncOp>() ||
+      !hasOnlyAttributes(switchOp, {"caseValues", "case_operand_segments",
+                                    "operandSegmentSizes"}))
+    return switchOp.emitError("unsupported flat switch shape or attributes");
+
+  // Read the fixed-size property directly: ODS accessors slice operands using
+  // it, and generic verification does not enforce the singleton selector.
+  llvm::ArrayRef<int32_t> segments =
+      switchOp.getProperties().operandSegmentSizes;
+  uint64_t operandCount = 0;
+  for (int32_t size : segments) {
+    if (size < 0)
+      return switchOp.emitError(
+          "flat switch operand segments must be nonnegative");
+    operandCount += size;
+  }
+  if (segments[0] != 1 || operandCount != switchOp->getNumOperands())
+    return switchOp.emitError("invalid flat switch operand segmentation");
+
+  mlir::ArrayAttr values = switchOp.getProperties().caseValues;
+  mlir::DenseI32ArrayAttr caseSegments =
+      switchOp.getProperties().case_operand_segments;
+  unsigned caseCount = switchOp->getNumSuccessors() - 1;
+  if (!values || !caseSegments || values.size() != caseCount ||
+      caseSegments.size() != caseCount)
+    return switchOp.emitError(
+        "flat switch case values, destinations, and operand groups must match");
+  unsigned remaining = segments[2];
+  for (int32_t size : caseSegments.asArrayRef()) {
+    if (size < 0 || static_cast<unsigned>(size) > remaining)
+      return switchOp.emitError(
+          "invalid flat switch case operand segmentation");
+    remaining -= size;
+  }
+  if (remaining != 0)
+    return switchOp.emitError("invalid flat switch case operand segmentation");
+
+  auto selectorType =
+      mlir::dyn_cast<cir::IntType>(switchOp->getOperand(0).getType());
+  if (!selectorType || !isSupportedScalar(selectorType))
+    return switchOp.emitError(
+        "switch selector must be a fundamental 8/16/32/64-bit CIR integer");
+  llvm::DenseSet<llvm::APInt> seen;
+  if (mlir::failed(checkSwitchValues(switchOp, values, selectorType, seen)))
+    return mlir::failure();
+
+  // SwitchFlatOp has no BranchOpInterface or custom verifier. Check every edge
+  // before indexed successor/group access or the upstream passes can use it.
+  unsigned offset = 1;
+  for (auto [index, destination] : llvm::enumerate(switchOp->getSuccessors())) {
+    if (!destination || destination->getParent() != switchOp->getParentRegion())
+      return switchOp.emitError(
+          "flat switch destinations must belong to the switch's region");
+    unsigned count =
+        index == 0 ? segments[1] : caseSegments.asArrayRef()[index - 1];
+    auto operands = switchOp->getOperands().slice(offset, count);
+    if (destination->getNumArguments() != count ||
+        !llvm::equal(operands.getTypes(), destination->getArgumentTypes()))
+      return switchOp.emitError(
+          "flat switch edge operands must match destination arguments");
+    for (mlir::Type type : destination->getArgumentTypes())
+      if (!circc::detail::isSupportedStorageType(type))
+        return switchOp.emitError(
+                   "unsupported flat switch destination argument type: ")
+               << type;
+    offset += count;
+  }
+  return mlir::success();
+}
+
+void expandFlatSwitch(cir::SwitchFlatOp switchOp) {
+  mlir::OpBuilder builder(switchOp);
+  mlir::Location location = switchOp.getLoc();
+  mlir::Value selector = switchOp.getCondition();
+  mlir::Block *defaultDestination = switchOp.getDefaultDestination();
+  auto defaultOperands = switchOp.getDefaultOperands();
+  for (auto [value, destination, operands] :
+       llvm::zip_equal(switchOp.getCaseValues(), switchOp.getCaseDestinations(),
+                       switchOp.getCaseOperands())) {
+    mlir::Block *next;
+    {
+      mlir::OpBuilder::InsertionGuard guard(builder);
+      next = builder.createBlock(switchOp->getParentRegion());
+    }
+    auto constant = cir::ConstantOp::create(builder, location,
+                                            mlir::cast<cir::IntAttr>(value));
+    auto compare = cir::CmpOp::create(builder, location, cir::CmpOpKind::eq,
+                                      selector, constant);
+    cir::BrCondOp::create(builder, location, compare, destination, next,
+                          operands);
+    builder.setInsertionPointToEnd(next);
+  }
+  // Keep the original operation alive until all ranges (especially the final
+  // default edge's operands) have been consumed. No selector is reevaluated.
+  cir::BrOp::create(builder, location, defaultDestination, defaultOperands);
+  switchOp.erase();
 }
 
 mlir::LogicalResult checkOperation(mlir::Operation *operation) {
@@ -210,6 +406,8 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
                    "only scalar structured region results are supported, got ")
                << type;
 
+    if (auto switchOp = mlir::dyn_cast<cir::SwitchOp>(operation))
+      return checkSwitch(switchOp);
     if (auto scope = mlir::dyn_cast<cir::ScopeOp>(operation))
       return checkRegion(scope.getScopeRegion(), RegionKind::Scope,
                          scope.getResultTypes());
@@ -237,17 +435,25 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
     return mlir::success();
   }
 
-  // In particular, do not invoke upstream cleanup, EH, switch, coroutine, or
-  // aggregate-region patterns, which require other lowering stages.
+  if (mlir::isa<cir::CaseOp>(operation)) {
+    if (!mlir::isa_and_nonnull<cir::SwitchOp>(operation->getParentOp()))
+      return operation->emitError("case must be a direct child of a switch");
+    // The enclosing switch checked this case's values and region in pre-order.
+    return mlir::success();
+  }
+
+  // Do not invoke upstream cleanup, EH, coroutine, or aggregate-region
+  // patterns, which require other lowering stages.
   if (operation->getNumRegions() != 0)
     return operation->emitError(
                "unsupported region operation for CIR preparation: ")
            << operation->getName();
   if (mlir::isa<cir::BreakOp, cir::ContinueOp>(operation))
-    return checkLoopExit(operation);
+    return checkStructuredExit(operation);
   if (operation->hasTrait<mlir::OpTrait::IsTerminator>() &&
-      !mlir::isa<cir::BrOp, cir::BrCondOp, cir::ReturnOp, cir::YieldOp,
-                 cir::ConditionOp, cir::TrapOp, cir::UnreachableOp>(operation))
+      !mlir::isa<cir::BrOp, cir::BrCondOp, cir::SwitchFlatOp, cir::ReturnOp,
+                 cir::YieldOp, cir::ConditionOp, cir::TrapOp,
+                 cir::UnreachableOp>(operation))
     return operation->emitError("unsupported terminator for CIR preparation");
   return mlir::success();
 }
@@ -257,6 +463,15 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
 mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>>
 circc::prepareCIR(mlir::ModuleOp sourceModule) {
   mlir::OwningOpRef<mlir::ModuleOp> prepared = sourceModule.clone();
+  // Validate raw flat-switch properties and edges before preprocessing can
+  // query dominance, and before any ODS operand access or upstream pass.
+  auto switchPreflight = prepared->walk([](cir::SwitchFlatOp switchOp) {
+    if (mlir::failed(checkFlatSwitch(switchOp)))
+      return mlir::WalkResult::interrupt();
+    return mlir::WalkResult::advance();
+  });
+  if (switchPreflight.wasInterrupted())
+    return mlir::failure();
   if (mlir::failed(circc::detail::prepareObjects(*prepared)))
     return mlir::failure();
   llvm::SmallVector<cir::FuncOp> structuredFunctions;
@@ -309,8 +524,6 @@ circc::prepareCIR(mlir::ModuleOp sourceModule) {
 
   if (mlir::failed(mlir::verify(*prepared)))
     return mlir::failure();
-  if (structuredFunctions.empty())
-    return std::move(prepared);
 
   // Run on individual structured functions so even flat functions in a mixed
   // module retain their original alloca ordering and generated text.
@@ -332,6 +545,18 @@ circc::prepareCIR(mlir::ModuleOp sourceModule) {
           return mlir::failure();
         }
   }
+  // Include initially flat functions. Collect and validate all switches before
+  // creating dispatch blocks or erasing operations.
+  llvm::SmallVector<cir::SwitchFlatOp> flatSwitches;
+  for (cir::FuncOp function : prepared->getOps<cir::FuncOp>())
+    function.getBody().walk(
+        [&](cir::SwitchFlatOp switchOp) { flatSwitches.push_back(switchOp); });
+  for (cir::SwitchFlatOp switchOp : flatSwitches)
+    if (mlir::failed(checkFlatSwitch(switchOp)))
+      return mlir::failure();
+  for (cir::SwitchFlatOp switchOp : flatSwitches)
+    expandFlatSwitch(switchOp);
+
   if (mlir::failed(mlir::verify(*prepared)))
     return mlir::failure();
   return std::move(prepared);

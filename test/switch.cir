@@ -1,0 +1,1808 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp17.cpp
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp17.cpp
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/switch-check.c -o %t.cpp17.o0.exe
+// RUN: %t.cpp17.o0.exe
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp17.cpp %S/Inputs/switch-check.c -o %t.cpp17.o2.exe
+// RUN: %t.cpp17.o2.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp23.cpp
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp23.cpp
+// RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp23.cpp %S/Inputs/switch-check.c -o %t.cpp23.o2.exe
+// RUN: %t.cpp23.o2.exe
+// RUN: %circc translate --input=%s --language=c11 --output=%t.c11.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c11.c
+// RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11.c %S/Inputs/switch-check.c -o %t.c11.o2.exe
+// RUN: %t.c11.o2.exe
+// RUN: %circc translate --input=%s --language=c17 --output=%t.c17.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c17.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c17.c %S/Inputs/switch-check.c -o %t.c17.o0.exe
+// RUN: %t.c17.o0.exe
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.c %S/Inputs/switch-check.c -o %t.c17.o2.exe
+// RUN: %t.c17.o2.exe
+// RUN: %circc translate --input=%s --language=c23 --output=%t.c23.c
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.c23.c
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.c %S/Inputs/switch-check.c -o %t.c23.o2.exe
+// RUN: %t.c23.o2.exe
+
+!i = !cir.int<s, 32>
+!u = !cir.int<u, 32>
+!i64 = !cir.int<s, 64>
+!u64 = !cir.int<u, 64>
+!p = !cir.ptr<!i>
+!pair = !cir.struct<"SwitchPair" {!i, !i}>
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+// CBOOL-NEXT: #include <stdbool.h>
+// CHECK-NEXT: #include <stddef.h>
+// CHECK-NEXT: struct circc_record_7374727563742e53776974636850616972;
+// CHECK-NEXT: struct circc_record_7374727563742e53776974636850616972 {
+// CHECK-NEXT:   int32_t circc_field_0;
+// CHECK-NEXT:   int32_t circc_field_1;
+// CHECK-NEXT: };
+module {
+  cir.func private @switch_select_once(!p, !i) -> !i
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_select_once(int32_t*, int32_t);
+  cir.func private @switch_accumulate(!p, !i)
+// CHECK-NOT: {{.}}
+// CHECK: void switch_accumulate(int32_t*, int32_t);
+
+  // No match leaves result untouched; the last case falls through to exit.
+  cir.func @switch_no_default(%selector: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %c4 = cir.const #cir.int<4> : !i
+    %c10 = cir.const #cir.int<10> : !i
+    %c13 = cir.const #cir.int<13> : !i
+    %c20 = cir.const #cir.int<20> : !i
+    cir.store %c10, %result : !i, !p
+    cir.switch (%selector : !i) {
+      cir.case (equal, [#cir.int<-3> : !i]) {
+        cir.store %c13, %result : !i, !p
+        cir.break
+      }
+      cir.case (anyof, [#cir.int<1> : !i, #cir.int<2> : !i]) {
+        cir.store %c20, %result : !i, !p
+        cir.break
+      }
+      cir.case (equal, [#cir.int<4> : !i]) {
+        cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+        cir.yield
+      }
+      cir.yield
+    }
+    %value = cir.load %result : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_no_default(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   bool v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   bool v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   bool v14;
+// CHECK-NEXT:   int32_t v15;
+// CHECK-NEXT:   bool v16;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   v4 = 4;
+// CHECK-NEXT:   v5 = 10;
+// CHECK-NEXT:   v6 = 13;
+// CHECK-NEXT:   v7 = 20;
+// CHECK-NEXT:   v2 = v5;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v8 = -3;
+// CHECK-NEXT:   v9 = v1 == v8;
+// CHECK-NEXT:   if (v9) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label8;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v2 = v6;
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v2 = v7;
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   switch_accumulate(v3, v4);
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   v10 = v2;
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v11 = 1;
+// CHECK-NEXT:   v12 = v1 == v11;
+// CHECK-NEXT:   if (v12) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   v13 = 2;
+// CHECK-NEXT:   v14 = v1 == v13;
+// CHECK-NEXT:   if (v14) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label10;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   v15 = 4;
+// CHECK-NEXT:   v16 = v1 == v15;
+// CHECK-NEXT:   if (v16) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label11;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: }
+
+  // Default precedes explicit matches and falls through; case 2 returns early.
+  cir.func @switch_default_first(%selector: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c3 = cir.const #cir.int<3> : !i
+    %c7 = cir.const #cir.int<7> : !i
+    %c22 = cir.const #cir.int<22> : !i
+    cir.store %c0, %result : !i, !p
+    cir.switch (%selector : !i) {
+      cir.case (default, []) {
+        cir.call @switch_accumulate(%result, %c3) : (!p, !i) -> ()
+        cir.yield
+      }
+      cir.case (equal, [#cir.int<1> : !i]) {
+        cir.call @switch_accumulate(%result, %c7) : (!p, !i) -> ()
+        cir.break
+      }
+      cir.case (equal, [#cir.int<2> : !i]) {
+        cir.return %c22 : !i
+      }
+      cir.yield
+    }
+    %value = cir.load %result : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_default_first(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   bool v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   bool v12;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   v4 = 0;
+// CHECK-NEXT:   v5 = 3;
+// CHECK-NEXT:   v6 = 7;
+// CHECK-NEXT:   v7 = 22;
+// CHECK-NEXT:   v2 = v4;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v8 = 1;
+// CHECK-NEXT:   v9 = v1 == v8;
+// CHECK-NEXT:   if (v9) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label8;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   switch_accumulate(v3, v5);
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   switch_accumulate(v3, v6);
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   v10 = v2;
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v11 = 2;
+// CHECK-NEXT:   v12 = v1 == v11;
+// CHECK-NEXT:   if (v12) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: }
+
+  // A reachable multi-block case conditionally breaks or falls into default.
+  cir.func @switch_default_middle(%selector: !i, %stop: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %c33 = cir.const #cir.int<33> : !i
+    %stopCond = cir.cmp ne %stop, %c0 : !i
+    cir.store %c1, %result : !i, !p
+    cir.switch (%selector : !i) {
+      cir.case (equal, [#cir.int<0> : !i]) {
+        cir.call @switch_accumulate(%result, %c2) : (!p, !i) -> ()
+        cir.brcond %stopCond ^stopped, ^fallthrough
+      ^stopped:
+        cir.break
+      ^fallthrough:
+        cir.yield
+      }
+      cir.case (default, []) {
+        cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+        cir.yield
+      }
+      cir.case (equal, [#cir.int<2> : !i]) {
+        cir.call @switch_accumulate(%result, %c8) : (!p, !i) -> ()
+        cir.break
+      }
+      cir.case (equal, [#cir.int<3> : !i]) {
+        cir.return %c33 : !i
+      }
+      cir.yield
+    }
+    %value = cir.load %result : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_default_middle(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   bool v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   bool v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   int32_t v15;
+// CHECK-NEXT:   bool v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   bool v18;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   v5 = 0;
+// CHECK-NEXT:   v6 = 1;
+// CHECK-NEXT:   v7 = 2;
+// CHECK-NEXT:   v8 = 4;
+// CHECK-NEXT:   v9 = 8;
+// CHECK-NEXT:   v10 = 33;
+// CHECK-NEXT:   v11 = v2 != v5;
+// CHECK-NEXT:   v3 = v6;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v12 = 0;
+// CHECK-NEXT:   v13 = v1 == v12;
+// CHECK-NEXT:   if (v13) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   switch_accumulate(v4, v7);
+// CHECK-NEXT:   if (v11) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label11;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   switch_accumulate(v4, v8);
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   goto label9;
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   switch_accumulate(v4, v9);
+// CHECK-NEXT:   goto label11;
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   v14 = v3;
+// CHECK-NEXT:   return v14;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   v15 = 2;
+// CHECK-NEXT:   v16 = v1 == v15;
+// CHECK-NEXT:   if (v16) {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   v17 = 3;
+// CHECK-NEXT:   v18 = v1 == v17;
+// CHECK-NEXT:   if (v18) {
+// CHECK-NEXT:     goto label10;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label14;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: }
+
+  cir.func @switch_once(%count: !p, %selector: !i) -> !i {
+    %selected = cir.call @switch_select_once(%count, %selector) : (!p, !i) -> !i
+    %c31 = cir.const #cir.int<31> : !i
+    %c35 = cir.const #cir.int<35> : !i
+    %c39 = cir.const #cir.int<39> : !i
+    cir.switch (%selected : !i) {
+      cir.case (equal, [#cir.int<-1> : !i]) {
+        cir.return %c31 : !i
+      }
+      cir.case (equal, [#cir.int<5> : !i]) {
+        cir.return %c35 : !i
+      }
+      cir.case (default, []) {
+        cir.return %c39 : !i
+      }
+      cir.yield
+    }
+    cir.unreachable
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_once(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   bool v10;
+// CHECK-NEXT:   v3 = switch_select_once(v1, v2);
+// CHECK-NEXT:   v4 = 31;
+// CHECK-NEXT:   v5 = 35;
+// CHECK-NEXT:   v6 = 39;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v7 = -1;
+// CHECK-NEXT:   v8 = v3 == v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   v9 = 5;
+// CHECK-NEXT:   v10 = v3 == v9;
+// CHECK-NEXT:   if (v10) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: }
+
+  // Removing an empty switch must retain its selector's effect.
+  cir.func @switch_empty_default(%count: !p, %selector: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %c4 = cir.const #cir.int<4> : !i
+    %c6 = cir.const #cir.int<6> : !i
+    %first = cir.call @switch_select_once(%count, %selector) : (!p, !i) -> !i
+    cir.switch (%first : !i) {
+      cir.yield
+    }
+    cir.store %c4, %result : !i, !p
+    %second = cir.call @switch_select_once(%count, %selector) : (!p, !i) -> !i
+    cir.switch (%second : !i) {
+      cir.case (default, []) {
+        cir.call @switch_accumulate(%result, %c6) : (!p, !i) -> ()
+        cir.break
+      }
+      cir.yield
+    }
+    %value = cir.load %result : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_empty_default(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = 6;
+// CHECK-NEXT:   v7 = switch_select_once(v1, v2);
+// CHECK-NEXT:   v3 = v5;
+// CHECK-NEXT:   v8 = switch_select_once(v1, v2);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   switch_accumulate(v4, v6);
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v9 = v3;
+// CHECK-NEXT:   return v9;
+// CHECK-NEXT: }
+
+  cir.func @switch_u32(%selector: !u) -> !i {
+    %c40 = cir.const #cir.int<40> : !i
+    %c41 = cir.const #cir.int<41> : !i
+    %c42 = cir.const #cir.int<42> : !i
+    %c43 = cir.const #cir.int<43> : !i
+    cir.switch (%selector : !u) {
+      cir.case (equal, [#cir.int<0> : !u]) {
+        cir.return %c40 : !i
+      }
+      cir.case (equal, [#cir.int<2147483648> : !u]) {
+        cir.return %c41 : !i
+      }
+      cir.case (equal, [#cir.int<4294967295> : !u]) {
+        cir.return %c42 : !i
+      }
+      cir.case (default, []) {
+        cir.return %c43 : !i
+      }
+      cir.yield
+    }
+    cir.unreachable
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_u32(uint32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   uint32_t v8;
+// CHECK-NEXT:   bool v9;
+// CHECK-NEXT:   uint32_t v10;
+// CHECK-NEXT:   bool v11;
+// CHECK-NEXT:   v2 = 40;
+// CHECK-NEXT:   v3 = 41;
+// CHECK-NEXT:   v4 = 42;
+// CHECK-NEXT:   v5 = 43;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v6 = 0;
+// CHECK-NEXT:   v7 = v1 == v6;
+// CHECK-NEXT:   if (v7) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   v8 = 2147483648;
+// CHECK-NEXT:   v9 = v1 == v8;
+// CHECK-NEXT:   if (v9) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label8;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v10 = 4294967295;
+// CHECK-NEXT:   v11 = v1 == v10;
+// CHECK-NEXT:   if (v11) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: }
+
+  cir.func @switch_i64(%selector: !i64) -> !i {
+    %c51 = cir.const #cir.int<51> : !i
+    %c52 = cir.const #cir.int<52> : !i
+    %c53 = cir.const #cir.int<53> : !i
+    cir.switch (%selector : !i64) {
+      cir.case (equal, [#cir.int<-9223372036854775808> : !i64]) {
+        cir.return %c51 : !i
+      }
+      cir.case (equal, [#cir.int<-1> : !i64]) {
+        cir.return %c52 : !i
+      }
+      cir.case (default, []) {
+        cir.return %c53 : !i
+      }
+      cir.yield
+    }
+    cir.unreachable
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_i64(int64_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   v2 = 51;
+// CHECK-NEXT:   v3 = 52;
+// CHECK-NEXT:   v4 = 53;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v5 = v1 == (-9223372036854775807LL - 1LL);
+// CHECK-NEXT:   if (v5) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   v6 = -1;
+// CHECK-NEXT:   v7 = v1 == v6;
+// CHECK-NEXT:   if (v7) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: }
+
+  cir.func @switch_u64(%selector: !u64) -> !i {
+    %c61 = cir.const #cir.int<61> : !i
+    %c62 = cir.const #cir.int<62> : !i
+    %c63 = cir.const #cir.int<63> : !i
+    cir.switch (%selector : !u64) {
+      cir.case (equal, [#cir.int<9223372036854775808> : !u64]) {
+        cir.return %c61 : !i
+      }
+      cir.case (equal, [#cir.int<18446744073709551615> : !u64]) {
+        cir.return %c62 : !i
+      }
+      cir.case (default, []) {
+        cir.return %c63 : !i
+      }
+      cir.yield
+    }
+    cir.unreachable
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_u64(uint64_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   v2 = 61;
+// CHECK-NEXT:   v3 = 62;
+// CHECK-NEXT:   v4 = 63;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v5 = v1 == 9223372036854775808ULL;
+// CHECK-NEXT:   if (v5) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   v6 = v1 == 18446744073709551615ULL;
+// CHECK-NEXT:   if (v6) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: }
+
+  // Inner switch/loop breaks must leave the outer case live until its break.
+  cir.func @switch_nesting(%outer: !i, %inner: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %c16 = cir.const #cir.int<16> : !i
+    %c32 = cir.const #cir.int<32> : !i
+    %c64 = cir.const #cir.int<64> : !i
+    %c128 = cir.const #cir.int<128> : !i
+    cir.store %c1, %result : !i, !p
+    cir.switch (%outer : !i) {
+      cir.case (equal, [#cir.int<0> : !i]) {
+        cir.scope {
+          cir.switch (%inner : !i) {
+            cir.case (equal, [#cir.int<1> : !i]) {
+              cir.call @switch_accumulate(%result, %c2) : (!p, !i) -> ()
+              cir.break
+            }
+            cir.case (default, []) {
+              cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+              cir.break
+            }
+            cir.yield
+          }
+          %index = cir.alloca "index" align(4) : !p
+          cir.store %c0, %index : !i, !p
+          cir.while {
+            %current = cir.load %index : !p, !i
+            %more = cir.cmp lt %current, %c4 : !i
+            cir.condition(%more)
+          } do {
+            %old = cir.load %index : !p, !i
+            %next = cir.add nsw %old, %c1 : !i
+            cir.store %next, %index : !i, !p
+            %stop = cir.cmp eq %next, %c2 : !i
+            cir.if %stop {
+              cir.break
+            }
+            cir.call @switch_accumulate(%result, %c8) : (!p, !i) -> ()
+            cir.yield
+          }
+          cir.call @switch_accumulate(%result, %c16) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.yield
+      }
+      cir.case (equal, [#cir.int<1> : !i]) {
+        cir.call @switch_accumulate(%result, %c32) : (!p, !i) -> ()
+        cir.break
+      }
+      cir.case (default, []) {
+        cir.call @switch_accumulate(%result, %c64) : (!p, !i) -> ()
+        cir.break
+      }
+      cir.yield
+    }
+    cir.call @switch_accumulate(%result, %c128) : (!p, !i) -> ()
+    %value = cir.load %result : !p, !i
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_nesting(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t* v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   int32_t v15;
+// CHECK-NEXT:   int32_t v16;
+// CHECK-NEXT:   bool v17;
+// CHECK-NEXT:   int32_t v18;
+// CHECK-NEXT:   bool v19;
+// CHECK-NEXT:   int32_t v20;
+// CHECK-NEXT:   bool v21;
+// CHECK-NEXT:   int32_t v22;
+// CHECK-NEXT:   uint32_t v23;
+// CHECK-NEXT:   uint32_t v24;
+// CHECK-NEXT:   uint32_t v25;
+// CHECK-NEXT:   int32_t v26;
+// CHECK-NEXT:   bool v27;
+// CHECK-NEXT:   int32_t v28;
+// CHECK-NEXT:   int32_t v29;
+// CHECK-NEXT:   bool v30;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   v7 = 0;
+// CHECK-NEXT:   v8 = 1;
+// CHECK-NEXT:   v9 = 2;
+// CHECK-NEXT:   v10 = 4;
+// CHECK-NEXT:   v11 = 8;
+// CHECK-NEXT:   v12 = 16;
+// CHECK-NEXT:   v13 = 32;
+// CHECK-NEXT:   v14 = 64;
+// CHECK-NEXT:   v15 = 128;
+// CHECK-NEXT:   v5 = v8;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v16 = 0;
+// CHECK-NEXT:   v17 = v1 == v16;
+// CHECK-NEXT:   if (v17) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label17;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   v18 = 1;
+// CHECK-NEXT:   v19 = v2 == v18;
+// CHECK-NEXT:   if (v19) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label19;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   switch_accumulate(v6, v9);
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   switch_accumulate(v6, v10);
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v3 = v7;
+// CHECK-NEXT:   goto label9;
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   v20 = v3;
+// CHECK-NEXT:   v21 = v20 < v10;
+// CHECK-NEXT:   if (v21) {
+// CHECK-NEXT:     goto label10;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   v22 = v3;
+// CHECK-NEXT:   v23 = (uint32_t) v22;
+// CHECK-NEXT:   v24 = (uint32_t) v8;
+// CHECK-NEXT:   v25 = v23 + v24;
+// CHECK-NEXT:   v26 = v25 <= 2147483647 ? (int32_t) v25 : -1 - (int32_t) ((uint32_t) (~v25));
+// CHECK-NEXT:   v3 = v26;
+// CHECK-NEXT:   v27 = v26 == v9;
+// CHECK-NEXT:   if (v27) {
+// CHECK-NEXT:     goto label11;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   goto label13;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   switch_accumulate(v6, v11);
+// CHECK-NEXT:   goto label9;
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   switch_accumulate(v6, v12);
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   switch_accumulate(v6, v13);
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label15:
+// CHECK-NEXT:   switch_accumulate(v6, v14);
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label16:
+// CHECK-NEXT:   switch_accumulate(v6, v15);
+// CHECK-NEXT:   v28 = v5;
+// CHECK-NEXT:   return v28;
+// CHECK-NEXT: label17:
+// CHECK-NEXT:   v29 = 1;
+// CHECK-NEXT:   v30 = v1 == v29;
+// CHECK-NEXT:   if (v30) {
+// CHECK-NEXT:     goto label14;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label18;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label18:
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label19:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: }
+
+  // Continue crosses nested switches/scopes and must reach this for.
+  cir.func @switch_for(%mode: !i, %limit: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %index = cir.alloca "index" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %c10 = cir.const #cir.int<10> : !i
+    %c64 = cir.const #cir.int<64> : !i
+    cir.store %c0, %result : !i, !p
+    cir.store %c0, %index : !i, !p
+    cir.for : cond {
+      %current = cir.load %index : !p, !i
+      %more = cir.cmp lt %current, %limit : !i
+      cir.condition(%more)
+    } body {
+      %value = cir.load %index : !p, !i
+      cir.switch (%value : !i) {
+        cir.case (equal, [#cir.int<0> : !i]) {
+          cir.call @switch_accumulate(%result, %c1) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (equal, [#cir.int<1> : !i]) {
+          cir.scope {
+            cir.switch (%mode : !i) {
+              cir.case (equal, [#cir.int<7> : !i]) {
+                cir.continue
+              }
+              cir.case (default, []) {
+                cir.break
+              }
+              cir.yield
+            }
+            cir.call @switch_accumulate(%result, %c2) : (!p, !i) -> ()
+            cir.break
+          }
+          cir.yield
+        }
+        cir.case (equal, [#cir.int<2> : !i]) {
+          cir.continue
+        }
+        cir.case (anyof, [#cir.int<3> : !i, #cir.int<4> : !i]) {
+          cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (default, []) {
+          cir.call @switch_accumulate(%result, %c64) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.yield
+      }
+      cir.call @switch_accumulate(%result, %c8) : (!p, !i) -> ()
+      cir.yield
+    } step {
+      %old = cir.load %index : !p, !i
+      %next = cir.add nsw %old, %c1 : !i
+      cir.store %next, %index : !i, !p
+      cir.yield
+    }
+    %sum = cir.load %result : !p, !i
+    %times10 = cir.mul nsw %sum, %c10 : !i
+    %last = cir.load %index : !p, !i
+    %encoded = cir.add nsw %times10, %last : !i
+    cir.return %encoded : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_for(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t* v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   bool v15;
+// CHECK-NEXT:   int32_t v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   bool v18;
+// CHECK-NEXT:   int32_t v19;
+// CHECK-NEXT:   bool v20;
+// CHECK-NEXT:   int32_t v21;
+// CHECK-NEXT:   uint32_t v22;
+// CHECK-NEXT:   uint32_t v23;
+// CHECK-NEXT:   uint32_t v24;
+// CHECK-NEXT:   int32_t v25;
+// CHECK-NEXT:   int32_t v26;
+// CHECK-NEXT:   uint32_t v27;
+// CHECK-NEXT:   uint32_t v28;
+// CHECK-NEXT:   uint32_t v29;
+// CHECK-NEXT:   int32_t v30;
+// CHECK-NEXT:   int32_t v31;
+// CHECK-NEXT:   uint32_t v32;
+// CHECK-NEXT:   uint32_t v33;
+// CHECK-NEXT:   uint32_t v34;
+// CHECK-NEXT:   int32_t v35;
+// CHECK-NEXT:   int32_t v36;
+// CHECK-NEXT:   bool v37;
+// CHECK-NEXT:   int32_t v38;
+// CHECK-NEXT:   bool v39;
+// CHECK-NEXT:   int32_t v40;
+// CHECK-NEXT:   bool v41;
+// CHECK-NEXT:   int32_t v42;
+// CHECK-NEXT:   bool v43;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   v7 = 0;
+// CHECK-NEXT:   v8 = 1;
+// CHECK-NEXT:   v9 = 2;
+// CHECK-NEXT:   v10 = 4;
+// CHECK-NEXT:   v11 = 8;
+// CHECK-NEXT:   v12 = 10;
+// CHECK-NEXT:   v13 = 64;
+// CHECK-NEXT:   v3 = v7;
+// CHECK-NEXT:   v5 = v7;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v14 = v5;
+// CHECK-NEXT:   v15 = v14 < v2;
+// CHECK-NEXT:   if (v15) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label17;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v16 = v5;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v17 = 0;
+// CHECK-NEXT:   v18 = v16 == v17;
+// CHECK-NEXT:   if (v18) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label18;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   switch_accumulate(v4, v8);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v19 = 7;
+// CHECK-NEXT:   v20 = v1 == v19;
+// CHECK-NEXT:   if (v20) {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label23;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   goto label11;
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   switch_accumulate(v4, v9);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   switch_accumulate(v4, v10);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   switch_accumulate(v4, v13);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label15:
+// CHECK-NEXT:   switch_accumulate(v4, v11);
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label16:
+// CHECK-NEXT:   v21 = v5;
+// CHECK-NEXT:   v22 = (uint32_t) v21;
+// CHECK-NEXT:   v23 = (uint32_t) v8;
+// CHECK-NEXT:   v24 = v22 + v23;
+// CHECK-NEXT:   v25 = v24 <= 2147483647 ? (int32_t) v24 : -1 - (int32_t) ((uint32_t) (~v24));
+// CHECK-NEXT:   v5 = v25;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label17:
+// CHECK-NEXT:   v26 = v3;
+// CHECK-NEXT:   v27 = (uint32_t) v26;
+// CHECK-NEXT:   v28 = (uint32_t) v12;
+// CHECK-NEXT:   v29 = v27 * v28;
+// CHECK-NEXT:   v30 = v29 <= 2147483647 ? (int32_t) v29 : -1 - (int32_t) ((uint32_t) (~v29));
+// CHECK-NEXT:   v31 = v5;
+// CHECK-NEXT:   v32 = (uint32_t) v30;
+// CHECK-NEXT:   v33 = (uint32_t) v31;
+// CHECK-NEXT:   v34 = v32 + v33;
+// CHECK-NEXT:   v35 = v34 <= 2147483647 ? (int32_t) v34 : -1 - (int32_t) ((uint32_t) (~v34));
+// CHECK-NEXT:   return v35;
+// CHECK-NEXT: label18:
+// CHECK-NEXT:   v36 = 1;
+// CHECK-NEXT:   v37 = v16 == v36;
+// CHECK-NEXT:   if (v37) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label19;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label19:
+// CHECK-NEXT:   v38 = 2;
+// CHECK-NEXT:   v39 = v16 == v38;
+// CHECK-NEXT:   if (v39) {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label20;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label20:
+// CHECK-NEXT:   v40 = 3;
+// CHECK-NEXT:   v41 = v16 == v40;
+// CHECK-NEXT:   if (v41) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label21;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label21:
+// CHECK-NEXT:   v42 = 4;
+// CHECK-NEXT:   v43 = v16 == v42;
+// CHECK-NEXT:   if (v43) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label22;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label22:
+// CHECK-NEXT:   goto label14;
+// CHECK-NEXT: label23:
+// CHECK-NEXT:   goto label10;
+// CHECK-NEXT: }
+
+  // Continue crosses nested switches/scopes and must reach this while.
+  cir.func @switch_while(%mode: !i, %limit: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %index = cir.alloca "index" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %c10 = cir.const #cir.int<10> : !i
+    %c64 = cir.const #cir.int<64> : !i
+    cir.store %c0, %result : !i, !p
+    cir.store %c0, %index : !i, !p
+    cir.while {
+      %current = cir.load %index : !p, !i
+      %more = cir.cmp lt %current, %limit : !i
+      cir.condition(%more)
+    } do {
+      %value = cir.load %index : !p, !i
+      %old = cir.load %index : !p, !i
+      %next = cir.add nsw %old, %c1 : !i
+      cir.store %next, %index : !i, !p
+      cir.switch (%value : !i) {
+        cir.case (equal, [#cir.int<0> : !i]) {
+          cir.call @switch_accumulate(%result, %c1) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (equal, [#cir.int<1> : !i]) {
+          cir.scope {
+            cir.switch (%mode : !i) {
+              cir.case (equal, [#cir.int<7> : !i]) {
+                cir.continue
+              }
+              cir.case (default, []) {
+                cir.break
+              }
+              cir.yield
+            }
+            cir.call @switch_accumulate(%result, %c2) : (!p, !i) -> ()
+            cir.break
+          }
+          cir.yield
+        }
+        cir.case (equal, [#cir.int<2> : !i]) {
+          cir.continue
+        }
+        cir.case (anyof, [#cir.int<3> : !i, #cir.int<4> : !i]) {
+          cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (default, []) {
+          cir.call @switch_accumulate(%result, %c64) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.yield
+      }
+      cir.call @switch_accumulate(%result, %c8) : (!p, !i) -> ()
+      cir.yield
+    }
+    %sum = cir.load %result : !p, !i
+    %times10 = cir.mul nsw %sum, %c10 : !i
+    %last = cir.load %index : !p, !i
+    %encoded = cir.add nsw %times10, %last : !i
+    cir.return %encoded : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_while(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t* v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   bool v15;
+// CHECK-NEXT:   int32_t v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   uint32_t v18;
+// CHECK-NEXT:   uint32_t v19;
+// CHECK-NEXT:   uint32_t v20;
+// CHECK-NEXT:   int32_t v21;
+// CHECK-NEXT:   int32_t v22;
+// CHECK-NEXT:   bool v23;
+// CHECK-NEXT:   int32_t v24;
+// CHECK-NEXT:   bool v25;
+// CHECK-NEXT:   int32_t v26;
+// CHECK-NEXT:   uint32_t v27;
+// CHECK-NEXT:   uint32_t v28;
+// CHECK-NEXT:   uint32_t v29;
+// CHECK-NEXT:   int32_t v30;
+// CHECK-NEXT:   int32_t v31;
+// CHECK-NEXT:   uint32_t v32;
+// CHECK-NEXT:   uint32_t v33;
+// CHECK-NEXT:   uint32_t v34;
+// CHECK-NEXT:   int32_t v35;
+// CHECK-NEXT:   int32_t v36;
+// CHECK-NEXT:   bool v37;
+// CHECK-NEXT:   int32_t v38;
+// CHECK-NEXT:   bool v39;
+// CHECK-NEXT:   int32_t v40;
+// CHECK-NEXT:   bool v41;
+// CHECK-NEXT:   int32_t v42;
+// CHECK-NEXT:   bool v43;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   v7 = 0;
+// CHECK-NEXT:   v8 = 1;
+// CHECK-NEXT:   v9 = 2;
+// CHECK-NEXT:   v10 = 4;
+// CHECK-NEXT:   v11 = 8;
+// CHECK-NEXT:   v12 = 10;
+// CHECK-NEXT:   v13 = 64;
+// CHECK-NEXT:   v3 = v7;
+// CHECK-NEXT:   v5 = v7;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v14 = v5;
+// CHECK-NEXT:   v15 = v14 < v2;
+// CHECK-NEXT:   if (v15) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label16;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v16 = v5;
+// CHECK-NEXT:   v17 = v5;
+// CHECK-NEXT:   v18 = (uint32_t) v17;
+// CHECK-NEXT:   v19 = (uint32_t) v8;
+// CHECK-NEXT:   v20 = v18 + v19;
+// CHECK-NEXT:   v21 = v20 <= 2147483647 ? (int32_t) v20 : -1 - (int32_t) ((uint32_t) (~v20));
+// CHECK-NEXT:   v5 = v21;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v22 = 0;
+// CHECK-NEXT:   v23 = v16 == v22;
+// CHECK-NEXT:   if (v23) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label17;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   switch_accumulate(v4, v8);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v24 = 7;
+// CHECK-NEXT:   v25 = v1 == v24;
+// CHECK-NEXT:   if (v25) {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label22;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   goto label11;
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   switch_accumulate(v4, v9);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   switch_accumulate(v4, v10);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   switch_accumulate(v4, v13);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label15:
+// CHECK-NEXT:   switch_accumulate(v4, v11);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label16:
+// CHECK-NEXT:   v26 = v3;
+// CHECK-NEXT:   v27 = (uint32_t) v26;
+// CHECK-NEXT:   v28 = (uint32_t) v12;
+// CHECK-NEXT:   v29 = v27 * v28;
+// CHECK-NEXT:   v30 = v29 <= 2147483647 ? (int32_t) v29 : -1 - (int32_t) ((uint32_t) (~v29));
+// CHECK-NEXT:   v31 = v5;
+// CHECK-NEXT:   v32 = (uint32_t) v30;
+// CHECK-NEXT:   v33 = (uint32_t) v31;
+// CHECK-NEXT:   v34 = v32 + v33;
+// CHECK-NEXT:   v35 = v34 <= 2147483647 ? (int32_t) v34 : -1 - (int32_t) ((uint32_t) (~v34));
+// CHECK-NEXT:   return v35;
+// CHECK-NEXT: label17:
+// CHECK-NEXT:   v36 = 1;
+// CHECK-NEXT:   v37 = v16 == v36;
+// CHECK-NEXT:   if (v37) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label18;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label18:
+// CHECK-NEXT:   v38 = 2;
+// CHECK-NEXT:   v39 = v16 == v38;
+// CHECK-NEXT:   if (v39) {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label19;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label19:
+// CHECK-NEXT:   v40 = 3;
+// CHECK-NEXT:   v41 = v16 == v40;
+// CHECK-NEXT:   if (v41) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label20;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label20:
+// CHECK-NEXT:   v42 = 4;
+// CHECK-NEXT:   v43 = v16 == v42;
+// CHECK-NEXT:   if (v43) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label21;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label21:
+// CHECK-NEXT:   goto label14;
+// CHECK-NEXT: label22:
+// CHECK-NEXT:   goto label10;
+// CHECK-NEXT: }
+
+  // Continue crosses nested switches/scopes and must reach this do.
+  cir.func @switch_do(%mode: !i, %limit: !i) -> !i {
+    %result = cir.alloca "result" align(4) : !p
+    %index = cir.alloca "index" align(4) : !p
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %c10 = cir.const #cir.int<10> : !i
+    %c64 = cir.const #cir.int<64> : !i
+    cir.store %c0, %result : !i, !p
+    cir.store %c0, %index : !i, !p
+    cir.do {
+      %value = cir.load %index : !p, !i
+      %old = cir.load %index : !p, !i
+      %next = cir.add nsw %old, %c1 : !i
+      cir.store %next, %index : !i, !p
+      cir.switch (%value : !i) {
+        cir.case (equal, [#cir.int<0> : !i]) {
+          cir.call @switch_accumulate(%result, %c1) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (equal, [#cir.int<1> : !i]) {
+          cir.scope {
+            cir.switch (%mode : !i) {
+              cir.case (equal, [#cir.int<7> : !i]) {
+                cir.continue
+              }
+              cir.case (default, []) {
+                cir.break
+              }
+              cir.yield
+            }
+            cir.call @switch_accumulate(%result, %c2) : (!p, !i) -> ()
+            cir.break
+          }
+          cir.yield
+        }
+        cir.case (equal, [#cir.int<2> : !i]) {
+          cir.continue
+        }
+        cir.case (anyof, [#cir.int<3> : !i, #cir.int<4> : !i]) {
+          cir.call @switch_accumulate(%result, %c4) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.case (default, []) {
+          cir.call @switch_accumulate(%result, %c64) : (!p, !i) -> ()
+          cir.break
+        }
+        cir.yield
+      }
+      cir.call @switch_accumulate(%result, %c8) : (!p, !i) -> ()
+      cir.yield
+    } while {
+      %current = cir.load %index : !p, !i
+      %more = cir.cmp lt %current, %limit : !i
+      cir.condition(%more)
+    }
+    %sum = cir.load %result : !p, !i
+    %times10 = cir.mul nsw %sum, %c10 : !i
+    %last = cir.load %index : !p, !i
+    %encoded = cir.add nsw %times10, %last : !i
+    cir.return %encoded : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_do(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t* v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   bool v15;
+// CHECK-NEXT:   int32_t v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   uint32_t v18;
+// CHECK-NEXT:   uint32_t v19;
+// CHECK-NEXT:   uint32_t v20;
+// CHECK-NEXT:   int32_t v21;
+// CHECK-NEXT:   int32_t v22;
+// CHECK-NEXT:   bool v23;
+// CHECK-NEXT:   int32_t v24;
+// CHECK-NEXT:   bool v25;
+// CHECK-NEXT:   int32_t v26;
+// CHECK-NEXT:   uint32_t v27;
+// CHECK-NEXT:   uint32_t v28;
+// CHECK-NEXT:   uint32_t v29;
+// CHECK-NEXT:   int32_t v30;
+// CHECK-NEXT:   int32_t v31;
+// CHECK-NEXT:   uint32_t v32;
+// CHECK-NEXT:   uint32_t v33;
+// CHECK-NEXT:   uint32_t v34;
+// CHECK-NEXT:   int32_t v35;
+// CHECK-NEXT:   int32_t v36;
+// CHECK-NEXT:   bool v37;
+// CHECK-NEXT:   int32_t v38;
+// CHECK-NEXT:   bool v39;
+// CHECK-NEXT:   int32_t v40;
+// CHECK-NEXT:   bool v41;
+// CHECK-NEXT:   int32_t v42;
+// CHECK-NEXT:   bool v43;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   v7 = 0;
+// CHECK-NEXT:   v8 = 1;
+// CHECK-NEXT:   v9 = 2;
+// CHECK-NEXT:   v10 = 4;
+// CHECK-NEXT:   v11 = 8;
+// CHECK-NEXT:   v12 = 10;
+// CHECK-NEXT:   v13 = 64;
+// CHECK-NEXT:   v3 = v7;
+// CHECK-NEXT:   v5 = v7;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v14 = v5;
+// CHECK-NEXT:   v15 = v14 < v2;
+// CHECK-NEXT:   if (v15) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label16;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v16 = v5;
+// CHECK-NEXT:   v17 = v5;
+// CHECK-NEXT:   v18 = (uint32_t) v17;
+// CHECK-NEXT:   v19 = (uint32_t) v8;
+// CHECK-NEXT:   v20 = v18 + v19;
+// CHECK-NEXT:   v21 = v20 <= 2147483647 ? (int32_t) v20 : -1 - (int32_t) ((uint32_t) (~v20));
+// CHECK-NEXT:   v5 = v21;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v22 = 0;
+// CHECK-NEXT:   v23 = v16 == v22;
+// CHECK-NEXT:   if (v23) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label17;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   switch_accumulate(v4, v8);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   v24 = 7;
+// CHECK-NEXT:   v25 = v1 == v24;
+// CHECK-NEXT:   if (v25) {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label22;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   goto label11;
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   switch_accumulate(v4, v9);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   switch_accumulate(v4, v10);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   switch_accumulate(v4, v13);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label15:
+// CHECK-NEXT:   switch_accumulate(v4, v11);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label16:
+// CHECK-NEXT:   v26 = v3;
+// CHECK-NEXT:   v27 = (uint32_t) v26;
+// CHECK-NEXT:   v28 = (uint32_t) v12;
+// CHECK-NEXT:   v29 = v27 * v28;
+// CHECK-NEXT:   v30 = v29 <= 2147483647 ? (int32_t) v29 : -1 - (int32_t) ((uint32_t) (~v29));
+// CHECK-NEXT:   v31 = v5;
+// CHECK-NEXT:   v32 = (uint32_t) v30;
+// CHECK-NEXT:   v33 = (uint32_t) v31;
+// CHECK-NEXT:   v34 = v32 + v33;
+// CHECK-NEXT:   v35 = v34 <= 2147483647 ? (int32_t) v34 : -1 - (int32_t) ((uint32_t) (~v34));
+// CHECK-NEXT:   return v35;
+// CHECK-NEXT: label17:
+// CHECK-NEXT:   v36 = 1;
+// CHECK-NEXT:   v37 = v16 == v36;
+// CHECK-NEXT:   if (v37) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label18;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label18:
+// CHECK-NEXT:   v38 = 2;
+// CHECK-NEXT:   v39 = v16 == v38;
+// CHECK-NEXT:   if (v39) {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label19;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label19:
+// CHECK-NEXT:   v40 = 3;
+// CHECK-NEXT:   v41 = v16 == v40;
+// CHECK-NEXT:   if (v41) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label20;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label20:
+// CHECK-NEXT:   v42 = 4;
+// CHECK-NEXT:   v43 = v16 == v42;
+// CHECK-NEXT:   if (v43) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label21;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label21:
+// CHECK-NEXT:   goto label14;
+// CHECK-NEXT: label22:
+// CHECK-NEXT:   goto label10;
+// CHECK-NEXT: }
+
+  // Initially flat: both switch edges backedge to the same argument block.
+  // Scalars and whole records swap in parallel. Distinct decrements distinguish
+  // case operands from default operands without using a source-level reference.
+  cir.func @switch_flat_edges(%selector: !i, %a: !i, %b: !i, %count: !i) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %q = cir.alloca "q" align(4) : !cir.ptr<!pair>
+    %c0 = cir.const #cir.int<0> : !i
+    %c1 = cir.const #cir.int<1> : !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c10 = cir.const #cir.int<10> : !i
+    %c100 = cir.const #cir.int<100> : !i
+    %c1000 = cir.const #cir.int<1000> : !i
+    %a1 = cir.add nsw %a, %c1 : !i
+    %b1 = cir.add nsw %b, %c1 : !i
+    %p0 = cir.get_member %p[0] {name = "first"} : !cir.ptr<!pair> -> !p
+    %p1 = cir.get_member %p[1] {name = "second"} : !cir.ptr<!pair> -> !p
+    %q0 = cir.get_member %q[0] {name = "first"} : !cir.ptr<!pair> -> !p
+    %q1 = cir.get_member %q[1] {name = "second"} : !cir.ptr<!pair> -> !p
+    cir.store %a, %p0 : !i, !p
+    cir.store %a1, %p1 : !i, !p
+    cir.store %b, %q0 : !i, !p
+    cir.store %b1, %q1 : !i, !p
+    %pv = cir.load %p : !cir.ptr<!pair>, !pair
+    %qv = cir.load %q : !cir.ptr<!pair>, !pair
+    cir.br ^loop(%a, %b, %pv, %qv, %count : !i, !i, !pair, !pair, !i)
+  ^loop(%left: !i, %right: !i, %leftRecord: !pair, %rightRecord: !pair, %remaining: !i):
+    %again = cir.cmp gt %remaining, %c0 : !i
+    cir.brcond %again ^dispatch, ^done
+  ^dispatch:
+    %nextCase = cir.sub nsw %remaining, %c1 : !i
+    %nextDefault = cir.sub nsw %remaining, %c2 : !i
+    cir.switch.flat %selector : !i, ^loop(%right, %left, %rightRecord, %leftRecord, %nextDefault : !i, !i, !pair, !pair, !i) [
+      0: ^loop(%right, %left, %rightRecord, %leftRecord, %nextCase : !i, !i, !pair, !pair, !i)
+    ]
+  ^done:
+    %recordFirst = cir.extract_member %leftRecord[0] : !pair -> !i
+    %recordSecond = cir.extract_member %rightRecord[1] : !pair -> !i
+    %scalarLeft = cir.mul nsw %left, %c1000 : !i
+    %scalarRight = cir.mul nsw %right, %c100 : !i
+    %recordLeft = cir.mul nsw %recordFirst, %c10 : !i
+    %scalars = cir.add nsw %scalarLeft, %scalarRight : !i
+    %withLeft = cir.add nsw %scalars, %recordLeft : !i
+    %encoded = cir.add nsw %withLeft, %recordSecond : !i
+    cir.return %encoded : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t switch_flat_edges(int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v5;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972* v6;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v7;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972* v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   uint32_t v15;
+// CHECK-NEXT:   uint32_t v16;
+// CHECK-NEXT:   uint32_t v17;
+// CHECK-NEXT:   int32_t v18;
+// CHECK-NEXT:   uint32_t v19;
+// CHECK-NEXT:   uint32_t v20;
+// CHECK-NEXT:   uint32_t v21;
+// CHECK-NEXT:   int32_t v22;
+// CHECK-NEXT:   uint64_t v23;
+// CHECK-NEXT:   uint64_t v24;
+// CHECK-NEXT:   uint64_t v25;
+// CHECK-NEXT:   int32_t* v26;
+// CHECK-NEXT:   uint64_t v27;
+// CHECK-NEXT:   uint64_t v28;
+// CHECK-NEXT:   uint64_t v29;
+// CHECK-NEXT:   int32_t* v30;
+// CHECK-NEXT:   uint64_t v31;
+// CHECK-NEXT:   uint64_t v32;
+// CHECK-NEXT:   uint64_t v33;
+// CHECK-NEXT:   int32_t* v34;
+// CHECK-NEXT:   uint64_t v35;
+// CHECK-NEXT:   uint64_t v36;
+// CHECK-NEXT:   uint64_t v37;
+// CHECK-NEXT:   int32_t* v38;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v39;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v40;
+// CHECK-NEXT:   int32_t v41;
+// CHECK-NEXT:   int32_t v42;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v43;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v44;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v45;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v46;
+// CHECK-NEXT:   int32_t v47;
+// CHECK-NEXT:   bool v48;
+// CHECK-NEXT:   uint32_t v49;
+// CHECK-NEXT:   uint32_t v50;
+// CHECK-NEXT:   uint32_t v51;
+// CHECK-NEXT:   int32_t v52;
+// CHECK-NEXT:   uint32_t v53;
+// CHECK-NEXT:   uint32_t v54;
+// CHECK-NEXT:   uint32_t v55;
+// CHECK-NEXT:   int32_t v56;
+// CHECK-NEXT:   int32_t v57;
+// CHECK-NEXT:   bool v58;
+// CHECK-NEXT:   int32_t v59;
+// CHECK-NEXT:   int32_t v60;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v61;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v62;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v63;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v64;
+// CHECK-NEXT:   int32_t v65;
+// CHECK-NEXT:   int32_t v66;
+// CHECK-NEXT:   int32_t v67;
+// CHECK-NEXT:   uint32_t v68;
+// CHECK-NEXT:   uint32_t v69;
+// CHECK-NEXT:   uint32_t v70;
+// CHECK-NEXT:   int32_t v71;
+// CHECK-NEXT:   uint32_t v72;
+// CHECK-NEXT:   uint32_t v73;
+// CHECK-NEXT:   uint32_t v74;
+// CHECK-NEXT:   int32_t v75;
+// CHECK-NEXT:   uint32_t v76;
+// CHECK-NEXT:   uint32_t v77;
+// CHECK-NEXT:   uint32_t v78;
+// CHECK-NEXT:   int32_t v79;
+// CHECK-NEXT:   uint32_t v80;
+// CHECK-NEXT:   uint32_t v81;
+// CHECK-NEXT:   uint32_t v82;
+// CHECK-NEXT:   int32_t v83;
+// CHECK-NEXT:   uint32_t v84;
+// CHECK-NEXT:   uint32_t v85;
+// CHECK-NEXT:   uint32_t v86;
+// CHECK-NEXT:   int32_t v87;
+// CHECK-NEXT:   uint32_t v88;
+// CHECK-NEXT:   uint32_t v89;
+// CHECK-NEXT:   uint32_t v90;
+// CHECK-NEXT:   int32_t v91;
+// CHECK-NEXT:   int32_t v92;
+// CHECK-NEXT:   int32_t v93;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v94;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v95;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v96;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v97;
+// CHECK-NEXT:   int32_t v98;
+// CHECK-NEXT:   int32_t v99;
+// CHECK-NEXT:   int32_t v100;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v101;
+// CHECK-NEXT:   struct circc_record_7374727563742e53776974636850616972 v102;
+// CHECK-NEXT:   int32_t v103;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v8 = &v7;
+// CHECK-NEXT:   v9 = 0;
+// CHECK-NEXT:   v10 = 1;
+// CHECK-NEXT:   v11 = 2;
+// CHECK-NEXT:   v12 = 10;
+// CHECK-NEXT:   v13 = 100;
+// CHECK-NEXT:   v14 = 1000;
+// CHECK-NEXT:   v15 = (uint32_t) v2;
+// CHECK-NEXT:   v16 = (uint32_t) v10;
+// CHECK-NEXT:   v17 = v15 + v16;
+// CHECK-NEXT:   v18 = v17 <= 2147483647 ? (int32_t) v17 : -1 - (int32_t) ((uint32_t) (~v17));
+// CHECK-NEXT:   v19 = (uint32_t) v3;
+// CHECK-NEXT:   v20 = (uint32_t) v10;
+// CHECK-NEXT:   v21 = v19 + v20;
+// CHECK-NEXT:   v22 = v21 <= 2147483647 ? (int32_t) v21 : -1 - (int32_t) ((uint32_t) (~v21));
+// CHECK-NEXT:   v23 = offsetof(struct circc_record_7374727563742e53776974636850616972, circc_field_0);
+// CHECK-NEXT:   v24 = (uint64_t) v6;
+// CHECK-NEXT:   v25 = v24 + v23;
+// CHECK-NEXT:   v26 = (int32_t*) v25;
+// CHECK-NEXT:   v27 = offsetof(struct circc_record_7374727563742e53776974636850616972, circc_field_1);
+// CHECK-NEXT:   v28 = (uint64_t) v6;
+// CHECK-NEXT:   v29 = v28 + v27;
+// CHECK-NEXT:   v30 = (int32_t*) v29;
+// CHECK-NEXT:   v31 = offsetof(struct circc_record_7374727563742e53776974636850616972, circc_field_0);
+// CHECK-NEXT:   v32 = (uint64_t) v8;
+// CHECK-NEXT:   v33 = v32 + v31;
+// CHECK-NEXT:   v34 = (int32_t*) v33;
+// CHECK-NEXT:   v35 = offsetof(struct circc_record_7374727563742e53776974636850616972, circc_field_1);
+// CHECK-NEXT:   v36 = (uint64_t) v8;
+// CHECK-NEXT:   v37 = v36 + v35;
+// CHECK-NEXT:   v38 = (int32_t*) v37;
+// CHECK-NEXT:   *v26 = v2;
+// CHECK-NEXT:   *v30 = v18;
+// CHECK-NEXT:   *v34 = v3;
+// CHECK-NEXT:   *v38 = v22;
+// CHECK-NEXT:   v39 = v5;
+// CHECK-NEXT:   v40 = v7;
+// CHECK-NEXT:   v41 = (int32_t) v2;
+// CHECK-NEXT:   v42 = (int32_t) v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v43 = v39;
+// CHECK-NEXT:   v44 = v43;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v45 = v40;
+// CHECK-NEXT:   v46 = v45;
+// CHECK-NEXT:   v47 = (int32_t) v4;
+// CHECK-NEXT:   v99 = v41;
+// CHECK-NEXT:   v100 = v42;
+// CHECK-NEXT:   v101 = v44;
+// CHECK-NEXT:   v102 = v46;
+// CHECK-NEXT:   v103 = v47;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v48 = v103 > v9;
+// CHECK-NEXT:   if (v48) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v49 = (uint32_t) v103;
+// CHECK-NEXT:   v50 = (uint32_t) v10;
+// CHECK-NEXT:   v51 = v49 - v50;
+// CHECK-NEXT:   v52 = v51 <= 2147483647 ? (int32_t) v51 : -1 - (int32_t) ((uint32_t) (~v51));
+// CHECK-NEXT:   v53 = (uint32_t) v103;
+// CHECK-NEXT:   v54 = (uint32_t) v11;
+// CHECK-NEXT:   v55 = v53 - v54;
+// CHECK-NEXT:   v56 = v55 <= 2147483647 ? (int32_t) v55 : -1 - (int32_t) ((uint32_t) (~v55));
+// CHECK-NEXT:   v57 = 0;
+// CHECK-NEXT:   v58 = v1 == v57;
+// CHECK-NEXT:   v59 = (int32_t) v100;
+// CHECK-NEXT:   v60 = (int32_t) v99;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v61 = v102;
+// CHECK-NEXT:   v62 = v61;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v63 = v101;
+// CHECK-NEXT:   v64 = v63;
+// CHECK-NEXT:   v65 = (int32_t) v52;
+// CHECK-NEXT:   if (v58) {
+// CHECK-NEXT:     v99 = v59;
+// CHECK-NEXT:     v100 = v60;
+// CHECK-NEXT:     v101 = v62;
+// CHECK-NEXT:     v102 = v64;
+// CHECK-NEXT:     v103 = v65;
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v66 = v101.circc_field_0;
+// CHECK-NEXT:   v67 = v102.circc_field_1;
+// CHECK-NEXT:   v68 = (uint32_t) v99;
+// CHECK-NEXT:   v69 = (uint32_t) v14;
+// CHECK-NEXT:   v70 = v68 * v69;
+// CHECK-NEXT:   v71 = v70 <= 2147483647 ? (int32_t) v70 : -1 - (int32_t) ((uint32_t) (~v70));
+// CHECK-NEXT:   v72 = (uint32_t) v100;
+// CHECK-NEXT:   v73 = (uint32_t) v13;
+// CHECK-NEXT:   v74 = v72 * v73;
+// CHECK-NEXT:   v75 = v74 <= 2147483647 ? (int32_t) v74 : -1 - (int32_t) ((uint32_t) (~v74));
+// CHECK-NEXT:   v76 = (uint32_t) v66;
+// CHECK-NEXT:   v77 = (uint32_t) v12;
+// CHECK-NEXT:   v78 = v76 * v77;
+// CHECK-NEXT:   v79 = v78 <= 2147483647 ? (int32_t) v78 : -1 - (int32_t) ((uint32_t) (~v78));
+// CHECK-NEXT:   v80 = (uint32_t) v71;
+// CHECK-NEXT:   v81 = (uint32_t) v75;
+// CHECK-NEXT:   v82 = v80 + v81;
+// CHECK-NEXT:   v83 = v82 <= 2147483647 ? (int32_t) v82 : -1 - (int32_t) ((uint32_t) (~v82));
+// CHECK-NEXT:   v84 = (uint32_t) v83;
+// CHECK-NEXT:   v85 = (uint32_t) v79;
+// CHECK-NEXT:   v86 = v84 + v85;
+// CHECK-NEXT:   v87 = v86 <= 2147483647 ? (int32_t) v86 : -1 - (int32_t) ((uint32_t) (~v86));
+// CHECK-NEXT:   v88 = (uint32_t) v87;
+// CHECK-NEXT:   v89 = (uint32_t) v67;
+// CHECK-NEXT:   v90 = v88 + v89;
+// CHECK-NEXT:   v91 = v90 <= 2147483647 ? (int32_t) v90 : -1 - (int32_t) ((uint32_t) (~v90));
+// CHECK-NEXT:   return v91;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   v92 = (int32_t) v100;
+// CHECK-NEXT:   v93 = (int32_t) v99;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v94 = v102;
+// CHECK-NEXT:   v95 = v94;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v96 = v101;
+// CHECK-NEXT:   v97 = v96;
+// CHECK-NEXT:   v98 = (int32_t) v56;
+// CHECK-NEXT:   v99 = v92;
+// CHECK-NEXT:   v100 = v93;
+// CHECK-NEXT:   v101 = v95;
+// CHECK-NEXT:   v102 = v97;
+// CHECK-NEXT:   v103 = v98;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

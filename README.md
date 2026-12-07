@@ -92,12 +92,19 @@ storage indices. This representation does not establish a template mangling
 policy.
 
 Structured scopes, if/else, conditional expressions, while/do/for loops,
-break/continue, and early returns are normalized on a copy of the input module.
+ordinary integer switches, break/continue, and early returns are normalized on
+a copy of the input module.
 Conditional expressions preserve short-circuit evaluation. The caller's module
 is unchanged by translation. Non-escaping scalar const locals initialized from
 literal values are folded before normalization. Proven immutable slots for
 incoming pointer/reference parameters are replaced with their arguments, and
 strictly validated frontend constructor aliases are resolved on the copy.
+
+Switches accept fundamental 8/16/32/64-bit integer selectors and direct single,
+grouped, and default cases. Dispatch preserves a single selector evaluation,
+lexical fallthrough, and branch arguments. Break targets the nearest loop or
+switch; continue targets a loop body across intervening switches. Range cases,
+statements before cases, and indirect case labels remain unsupported.
 
 Nested records by value, arrays, unions, packed or over-aligned layouts, visible
 bitfield operations, nontrivial destruction, other const allocas, dynamic

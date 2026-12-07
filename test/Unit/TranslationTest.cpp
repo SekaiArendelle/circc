@@ -249,5 +249,117 @@ int main() {
   )cir",
                       true))
     return 8;
+
+  // Structured switch flattening must preserve the borrowed case regions,
+  // including a boundary-valued label and grouped-label fallthrough.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 64>
+    module {
+      cir.func @structured_switch(%selector: !i) -> !i {
+        %slot = cir.alloca "result" align(8) : !cir.ptr<!i>
+        cir.store %selector, %slot : !i, !cir.ptr<!i>
+        cir.switch (%selector : !i) {
+          cir.case (equal, [#cir.int<-9223372036854775808> : !i]) {
+            %value = cir.const #cir.int<17> : !i
+            cir.store %value, %slot : !i, !cir.ptr<!i>
+            cir.break
+          }
+          cir.case (anyof, [#cir.int<0> : !i, #cir.int<1> : !i]) {
+            cir.yield
+          }
+          cir.case (default, []) {
+            %value = cir.const #cir.int<23> : !i
+            cir.store %value, %slot : !i, !cir.ptr<!i>
+            cir.break
+          }
+          cir.yield
+        }
+        %value = cir.load %slot : !cir.ptr<!i>, !i
+        cir.return %value : !i
+      }
+    }
+  )cir",
+                      true))
+    return 9;
+
+  // Initially flat switches also normalize on a clone, preserving operands on
+  // both the case and default edges in the original module.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    module {
+      cir.func @flat_switch(%selector: !i, %value: !i) -> !i {
+        cir.switch.flat %selector : !i, ^exit(%value : !i) [
+          1: ^exit(%selector : !i)
+        ]
+      ^exit(%result: !i):
+        cir.return %result : !i
+      }
+      // Generic syntax supplies the empty case-values property explicitly for
+      // an initially flat default-only edge carrying a destination argument.
+      cir.func @flat_default_only(%value: !i) -> !i {
+        "cir.switch.flat"(%value, %value) [^exit] <{
+          caseValues = [], case_operand_segments = array<i32>,
+          operandSegmentSizes = array<i32: 1, 1, 0>
+        }> : (!i, !i) -> ()
+      ^exit(%result: !i):
+        cir.return %result : !i
+      }
+    }
+  )cir",
+                      true))
+    return 10;
+
+  // Reject unsupported case ranges before invoking upstream flattening.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    module {
+      cir.func @range_switch(%selector: !i) {
+        cir.switch (%selector : !i) {
+          cir.case (range, [#cir.int<1> : !i, #cir.int<3> : !i]) {
+            cir.break
+          }
+          cir.yield
+        }
+        cir.return
+      }
+    }
+  )cir",
+                      false))
+    return 11;
+
+  // Downstream failure after switch preparation must leave the caller intact.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    module {
+      cir.func @late_switch_failure(%selector: !i) -> !i {
+        cir.switch (%selector : !i) {
+          cir.case (default, []) {
+            cir.break
+          }
+          cir.yield
+        }
+        %bad = cir.add sat %selector, %selector : !i
+        cir.return %bad : !i
+      }
+    }
+  )cir",
+                      false))
+    return 12;
+
+  // The pinned flat-switch verifier does not check destination arguments.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    module {
+      cir.func @invalid_switch_edge(%selector: !i) {
+        cir.switch.flat %selector : !i, ^exit [1: ^argument]
+      ^argument(%missing: !i):
+        cir.br ^exit
+      ^exit:
+        cir.return
+      }
+    }
+  )cir",
+                      false))
+    return 13;
   return 0;
 }
