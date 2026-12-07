@@ -2,6 +2,7 @@
 
 #include "CppLowering.h"
 #include "PrepareCIR.h"
+#include "RecordLowering.h"
 
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
@@ -9,9 +10,11 @@
 
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/EmitC/IR/EmitC.h"
+#include "mlir/Dialect/LLVMIR/LLVMTypes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/RegionGraphTraits.h"
 #include "mlir/IR/Verifier.h"
+#include "mlir/Interfaces/DataLayoutInterfaces.h"
 #include "mlir/Support/LLVM.h"
 #include "mlir/Target/Cpp/CppEmitter.h"
 
@@ -23,15 +26,23 @@
 #include "llvm/TargetParser/Triple.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using circc::detail::convertType;
 using circc::detail::lookup;
+using circc::detail::naturalAlignment;
 
-bool isCppIdentifier(llvm::StringRef name,
-                     clang::IdentifierTable &identifiers) {
+bool isSourceIdentifier(llvm::StringRef name,
+                        clang::IdentifierTable &identifiers,
+                        const clang::LangOptions &languageOptions) {
+  // C11/C17 output includes stdbool.h, whose macros also occupy these names.
+  if (!languageOptions.CPlusPlus && !languageOptions.C23 &&
+      (name == "bool" || name == "true" || name == "false" ||
+       name == "__bool_true_false_are_defined"))
+    return false;
   if (name.empty() || !(llvm::isAlpha(name.front()) || name.front() == '_'))
     return false;
   if (!llvm::all_of(name.drop_front(), [](char character) {
@@ -41,32 +52,116 @@ bool isCppIdentifier(llvm::StringRef name,
   return identifiers.get(name).getTokenID() == clang::tok::identifier;
 }
 
-uint64_t naturalAlignment(mlir::Type type) {
-  if (auto integer = mlir::dyn_cast<cir::IntType>(type))
-    return std::max(1U, integer.getWidth() / 8);
-  if (mlir::isa<cir::BoolType>(type))
-    return 1;
-  if (mlir::isa<cir::SingleType>(type))
-    return 4;
-  if (mlir::isa<cir::DoubleType, cir::PointerType>(type))
-    return 8;
-  return 0;
+mlir::LogicalResult checkInputLayout(mlir::ModuleOp sourceModule) {
+  // Preparation detaches its clone from any ancestor layout scopes. Require
+  // a self-contained input rather than silently changing inherited indices
+  // or scalar layout when that clone is created.
+  for (mlir::Operation *ancestor = sourceModule->getParentOp(); ancestor;
+       ancestor = ancestor->getParentOp()) {
+    mlir::DataLayoutSpecInterface specification;
+    if (auto ancestorModule = mlir::dyn_cast<mlir::ModuleOp>(ancestor))
+      specification = ancestorModule.getDataLayoutSpec();
+    else if (auto scope = mlir::dyn_cast<mlir::DataLayoutOpInterface>(ancestor))
+      specification = scope.getDataLayoutSpec();
+    if (specification)
+      return sourceModule.emitError("inherited data layouts are not supported");
+  }
+  if (mlir::Attribute attribute = sourceModule->getAttr("dlti.dl_spec");
+      attribute && !mlir::isa<mlir::DataLayoutSpecInterface>(attribute))
+    return sourceModule.emitError(
+        "input data layout must be a DLTI specification");
+  // ModuleOp discovers layout specifications by interface, not attribute name.
+  auto specification = sourceModule.getDataLayoutSpec();
+  if (!specification)
+    return mlir::success();
+  mlir::DataLayout layout(sourceModule);
+  for (mlir::DataLayoutEntryInterface entry : specification.getEntries()) {
+    auto type = llvm::dyn_cast_if_present<mlir::Type>(entry.getKey());
+    if (!type)
+      continue;
+    // CIR's pinned scalar/pointer layout methods ignore custom entries. Check
+    // the builtin/LLVM storage types used by its LLVM lowering instead.
+    if (type.getDialect().getNamespace() == "cir")
+      return sourceModule.emitError("direct CIR type layout overrides are not "
+                                    "supported");
+    if (auto pointer = mlir::dyn_cast<mlir::LLVM::LLVMPointerType>(type);
+        pointer && pointer.getAddressSpace() == 0 &&
+        (layout.getTypeIndexBitwidth(type) != std::optional<uint64_t>(64) ||
+         layout.getTypeSize(type).getFixedValue() != 8 ||
+         layout.getTypeABIAlignment(type) != 8))
+      return sourceModule.emitError(
+          "only flat 64-bit pointers and indices with "
+          "natural alignment are supported");
+  }
+  mlir::Builder builder(sourceModule.getContext());
+  std::pair<mlir::Type, uint64_t> scalarTypes[] = {
+      {builder.getI1Type(), 1},  {builder.getI8Type(), 1},
+      {builder.getI16Type(), 2}, {builder.getI32Type(), 4},
+      {builder.getI64Type(), 8}, {builder.getF32Type(), 4},
+      {builder.getF64Type(), 8}};
+  for (auto [type, expected] : scalarTypes)
+    if (layout.getTypeSize(type).getFixedValue() != expected ||
+        layout.getTypeABIAlignment(type) != expected)
+      return sourceModule.emitError("input data layout conflicts with the "
+                                    "conventional scalar/pointer64 profile: ")
+             << type;
+  return mlir::success();
 }
 
-bool hasUnsupportedScalarAttributes(std::optional<mlir::ArrayAttr> attributes) {
+bool hasUnsupportedScalarAttributes(std::optional<mlir::ArrayAttr> attributes,
+                                    mlir::TypeRange types) {
   if (!attributes)
     return false;
-  return llvm::any_of(*attributes, [](mlir::Attribute attribute) {
+  if (attributes->size() != types.size())
+    return true;
+  for (auto [index, attribute] : llvm::enumerate(*attributes)) {
     auto dictionary = mlir::dyn_cast<mlir::DictionaryAttr>(attribute);
     if (!dictionary)
       return true;
-    // noundef records the valid-input contract; ordinary C++ values already
-    // have that contract. ABI-changing attributes still require lowering.
-    return llvm::any_of(dictionary, [](mlir::NamedAttribute entry) {
-      return entry.getName() != "llvm.noundef" ||
-             !mlir::isa<mlir::UnitAttr>(entry.getValue());
-    });
-  });
+    for (mlir::NamedAttribute entry : dictionary) {
+      // These are valid-input facts, not an ABI representation or an operation
+      // to reproduce. Omitting them permits fewer compiler assumptions.
+      llvm::StringRef name = entry.getName().getValue();
+      if (name == "llvm.noundef") {
+        if (!mlir::isa<mlir::UnitAttr>(entry.getValue()))
+          return true;
+        continue;
+      }
+      if (!mlir::isa<cir::PointerType>(types[index]))
+        return true;
+      if (name == "llvm.nonnull") {
+        if (!mlir::isa<mlir::UnitAttr>(entry.getValue()))
+          return true;
+        continue;
+      }
+      if (name != "llvm.align" && name != "llvm.dereferenceable" &&
+          name != "llvm.dereferenceable_or_null")
+        return true;
+      auto integer = mlir::dyn_cast<mlir::IntegerAttr>(entry.getValue());
+      if (!integer || !integer.getType().isInteger(64) ||
+          integer.getValue().isNegative())
+        return true;
+      if (name == "llvm.align" && !integer.getValue().isPowerOf2())
+        return true;
+    }
+  }
+  return false;
+}
+
+bool hasUnsupportedFunctionInfo(cir::FuncOp function) {
+  mlir::Attribute information = function.getFuncInfoAttr();
+  if (!information)
+    return false;
+  auto constructor = mlir::dyn_cast<cir::CXXCtorAttr>(information);
+  auto type = function.getFunctionType();
+  if (!constructor || constructor.getCtorKind() != cir::CtorKind::Custom ||
+      !mlir::isa<cir::StructType>(constructor.getType()) ||
+      !circc::detail::isSupportedStorageType(constructor.getType()) ||
+      !type.hasVoidReturn() || type.getInputs().empty())
+    return true;
+  auto object = mlir::dyn_cast<cir::PointerType>(type.getInputs().front());
+  return !object || object.getAddrSpace() ||
+         object.getPointee() != constructor.getType();
 }
 
 void createInclude(mlir::OpBuilder &builder, mlir::Location location,
@@ -136,7 +231,7 @@ convertConstantAttribute(mlir::Attribute attribute, mlir::Type targetType,
   if (auto pointer = mlir::dyn_cast<cir::ConstPtrAttr>(attribute);
       pointer && pointer.isNullValue())
     return mlir::Attribute(
-        mlir::emitc::OpaqueAttr::get(builder.getContext(), "nullptr"));
+        mlir::emitc::OpaqueAttr::get(builder.getContext(), "NULL"));
   context->emitError() << "unsupported CIR " << description
                        << " for C++ translation";
   return mlir::failure();
@@ -285,8 +380,9 @@ lowerCall(cir::CallOp call, mlir::OpBuilder &builder,
     return call.emitError("indirect calls are not yet supported");
   if (call.getMusttail() || call.getNothrow() ||
       call.getSideEffect() != cir::SideEffect::All ||
-      hasUnsupportedScalarAttributes(call.getArgAttrs()) ||
-      hasUnsupportedScalarAttributes(call.getResAttrs()))
+      hasUnsupportedScalarAttributes(call.getArgAttrs(),
+                                     call.getArgOperands().getTypes()) ||
+      hasUnsupportedScalarAttributes(call.getResAttrs(), call.getResultTypes()))
     return call.emitError("call has attributes that are not yet supported");
 
   mlir::OperationState state(call.getLoc(),
@@ -322,6 +418,20 @@ lowerBranchOperands(mlir::OperandRange operands, mlir::Operation *branch,
     auto value = lookup(operand, branch, values);
     if (mlir::failed(value))
       return mlir::failure();
+    if (mlir::isa<mlir::emitc::OpaqueType>((*value).getType())) {
+      // A C struct cannot be cast, even to its own type. Materialize an
+      // assignment and load instead, retaining the parallel-copy snapshot.
+      auto temporary = mlir::emitc::VariableOp::create(
+          builder, branch->getLoc(),
+          mlir::emitc::LValueType::get((*value).getType()),
+          mlir::emitc::OpaqueAttr::get(builder.getContext(), ""));
+      mlir::emitc::AssignOp::create(builder, branch->getLoc(), temporary,
+                                    *value);
+      auto snapshot = mlir::emitc::LoadOp::create(
+          builder, branch->getLoc(), (*value).getType(), temporary);
+      converted.push_back(snapshot.getResult());
+      continue;
+    }
     mlir::OperationState state(branch->getLoc(),
                                mlir::emitc::CastOp::getOperationName());
     state.addOperands(*value);
@@ -347,9 +457,12 @@ lowerReturn(cir::ReturnOp returnOp, mlir::OpBuilder &builder,
 }
 
 mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
-                                clang::IdentifierTable &identifiers) {
-  if (!isCppIdentifier(global.getSymName(), identifiers))
-    return global.emitError("global name is not a valid C++ identifier");
+                                clang::IdentifierTable &identifiers,
+                                const clang::LangOptions &languageOptions) {
+  if (!isSourceIdentifier(global.getSymName(), identifiers, languageOptions))
+    return global.emitError(languageOptions.CPlusPlus
+                                ? "global name is not a valid C++ identifier"
+                                : "global name is not a valid C identifier");
   bool internal =
       global.getLinkage() == cir::GlobalLinkageKind::InternalLinkage;
   if (!internal &&
@@ -428,6 +541,9 @@ lowerOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
     return lowerLoad(load, builder, values, addressedObjects);
   if (auto call = mlir::dyn_cast<cir::CallOp>(operation))
     return lowerCall(call, builder, values);
+  if (auto result =
+          circc::detail::lowerRecordOperation(operation, builder, values))
+    return *result;
   if (auto result =
           circc::detail::lowerScalarOperation(operation, builder, values))
     return *result;
@@ -510,26 +626,42 @@ mlir::LogicalResult lowerFunctionBody(cir::FuncOp function,
 
 mlir::LogicalResult lowerFunction(cir::FuncOp function,
                                   mlir::OpBuilder &builder,
-                                  clang::IdentifierTable &identifiers) {
+                                  clang::IdentifierTable &identifiers,
+                                  const clang::LangOptions &languageOptions) {
   cir::FuncType sourceType = function.getFunctionType();
-  if (!isCppIdentifier(function.getSymName(), identifiers))
-    return function.emitError("function name is not a valid C++ identifier");
+  if (!isSourceIdentifier(function.getSymName(), identifiers, languageOptions))
+    return function.emitError(
+        languageOptions.CPlusPlus
+            ? "function name is not a valid C++ identifier"
+            : "function name is not a valid C identifier");
   if (sourceType.isVarArg() || function.getNoProto())
     return function.emitError("variadic and no-prototype functions are not "
                               "yet supported");
   if (function.getCallingConv() != cir::CallingConv::C)
     return function.emitError("only the C calling convention is supported");
-  if (function.getLinkage() != cir::GlobalLinkageKind::ExternalLinkage)
-    return function.emitError("only external function linkage is supported");
+  bool internal =
+      function.getLinkage() == cir::GlobalLinkageKind::InternalLinkage;
+  if (!internal &&
+      function.getLinkage() != cir::GlobalLinkageKind::ExternalLinkage)
+    return function.emitError(
+        "only external and internal function linkage is supported");
+  if (internal && function.getSymName() == "main")
+    return function.emitError("main cannot have internal linkage");
+  if (internal && (!function.getSymVisibility() ||
+                   *function.getSymVisibility() != "private"))
+    return function.emitError(
+        "internal functions require private symbol visibility");
   if (function.getGlobalVisibility() != cir::VisibilityKind::Default ||
-      (function.getSymVisibility() &&
+      (!internal && function.getSymVisibility() &&
        !(function.isDeclaration() &&
          *function.getSymVisibility() == "private")) ||
       function.getComdat() ||
-      hasUnsupportedScalarAttributes(function.getArgAttrs()) ||
-      hasUnsupportedScalarAttributes(function.getResAttrs()) ||
+      hasUnsupportedScalarAttributes(function.getArgAttrs(),
+                                     sourceType.getInputs()) ||
+      hasUnsupportedScalarAttributes(function.getResAttrs(),
+                                     sourceType.getReturnTypes()) ||
       function.getSideEffect() || function.getGlobalCtorPriority() ||
-      function.getGlobalDtorPriority() || function.getFuncInfo())
+      function.getGlobalDtorPriority() || hasUnsupportedFunctionInfo(function))
     return function.emitError("function has visibility, ABI, or metadata "
                               "attributes that are not yet supported");
   if (function.getBuiltin() || function.getCoroutine() ||
@@ -560,6 +692,11 @@ mlir::LogicalResult lowerFunction(cir::FuncOp function,
   state.addAttribute(
       "function_type",
       mlir::TypeAttr::get(builder.getFunctionType(inputs, results)));
+  if (internal) {
+    state.addAttribute(mlir::SymbolTable::getVisibilityAttrName(),
+                       function.getSymVisibilityAttr());
+    state.addAttribute("specifiers", builder.getStrArrayAttr({"static"}));
+  }
   state.addRegion();
   auto targetFunction = mlir::cast<mlir::emitc::FuncOp>(builder.create(state));
   if (function.isDeclaration())
@@ -570,6 +707,24 @@ mlir::LogicalResult lowerFunction(cir::FuncOp function,
 
 mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>>
 lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
+  switch (standard) {
+  case clang::LangStandard::lang_c11:
+  case clang::LangStandard::lang_c17:
+  case clang::LangStandard::lang_c23:
+  case clang::LangStandard::lang_cxx11:
+  case clang::LangStandard::lang_cxx14:
+  case clang::LangStandard::lang_cxx17:
+  case clang::LangStandard::lang_cxx20:
+  case clang::LangStandard::lang_cxx23:
+  case clang::LangStandard::lang_cxx26:
+    break;
+  default:
+    sourceModule.emitError("unsupported output language standard");
+    return mlir::failure();
+  }
+
+  if (mlir::failed(checkInputLayout(sourceModule)))
+    return mlir::failure();
   auto prepared = circc::prepareCIR(sourceModule);
   if (mlir::failed(prepared))
     return mlir::failure();
@@ -577,9 +732,11 @@ lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
 
   clang::LangOptions languageOptions;
   std::vector<std::string> includes;
-  clang::LangOptions::setLangDefaults(languageOptions, clang::Language::CXX,
-                                      llvm::Triple(), includes, standard);
-  languageOptions.CXXOperatorNames = true;
+  clang::Language language =
+      clang::LangStandard::getLangStandardForKind(standard).getLanguage();
+  clang::LangOptions::setLangDefaults(languageOptions, language, llvm::Triple(),
+                                      includes, standard);
+  languageOptions.CXXOperatorNames = languageOptions.CPlusPlus;
   clang::IdentifierTable identifiers(languageOptions);
   mlir::OpBuilder builder(sourceModule.getContext());
   sourceModule.getContext()->getOrLoadDialect<mlir::cf::ControlFlowDialect>();
@@ -587,19 +744,82 @@ lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
       mlir::ModuleOp::create(sourceModule.getLoc());
   builder.setInsertionPointToStart(targetModule->getBody());
   createInclude(builder, sourceModule.getLoc(), "stdint.h");
+  if (!languageOptions.CPlusPlus && !languageOptions.C23)
+    createInclude(builder, sourceModule.getLoc(), "stdbool.h");
+  bool usesNull = false, usesMembers = false, usesCopies = false;
+  sourceModule.walk([&](mlir::Operation *operation) {
+    usesMembers |= mlir::isa<cir::GetMemberOp>(operation);
+    usesCopies |= mlir::isa<cir::CopyOp>(operation);
+    for (mlir::NamedAttribute attribute : operation->getAttrs())
+      if (auto pointer =
+              mlir::dyn_cast<cir::ConstPtrAttr>(attribute.getValue());
+          pointer && pointer.isNullValue())
+        usesNull = true;
+  });
+  if (usesNull || usesMembers)
+    createInclude(builder, sourceModule.getLoc(), "stddef.h");
+  if (usesCopies)
+    createInclude(builder, sourceModule.getLoc(), "string.h");
+  bool usesStddef = usesNull || usesMembers;
+  std::pair<llvm::StringRef, bool> supportNames[] = {
+      {"NULL", usesStddef || usesCopies},
+      {"offsetof", usesStddef},
+      {"size_t", usesStddef || usesCopies},
+      {"ptrdiff_t", usesStddef},
+      {"wchar_t", usesStddef},
+      {"max_align_t", usesStddef},
+      {"nullptr_t", usesStddef && languageOptions.C23},
+      {"unreachable", usesStddef && languageOptions.C23},
+      {"memcpy", usesCopies},
+      {"memmove", usesCopies},
+      {"strcpy", usesCopies},
+      {"strncpy", usesCopies},
+      {"strcat", usesCopies},
+      {"strncat", usesCopies},
+      {"memcmp", usesCopies},
+      {"strcmp", usesCopies},
+      {"strcoll", usesCopies},
+      {"strncmp", usesCopies},
+      {"strxfrm", usesCopies},
+      {"memchr", usesCopies},
+      {"strchr", usesCopies},
+      {"strcspn", usesCopies},
+      {"strpbrk", usesCopies},
+      {"strrchr", usesCopies},
+      {"strspn", usesCopies},
+      {"strstr", usesCopies},
+      {"strtok", usesCopies},
+      {"memset", usesCopies},
+      {"strerror", usesCopies},
+      {"strlen", usesCopies},
+      {"memccpy", usesCopies},
+      {"strdup", usesCopies},
+      {"strndup", usesCopies},
+      {"memset_explicit", usesCopies}};
+  for (auto [name, used] : supportNames)
+    if (used && sourceModule.lookupSymbol(name)) {
+      sourceModule.emitError("source symbol '")
+          << name << "' conflicts with required C runtime support";
+      return mlir::failure();
+    }
   builder.setInsertionPointToEnd(targetModule->getBody());
+  if (mlir::failed(
+          circc::detail::lowerRecordDeclarations(sourceModule, builder)))
+    return mlir::failure();
 
   // Emit global declarations before functions that may reference them.
   for (auto global : sourceModule.getOps<cir::GlobalOp>())
-    if (mlir::failed(lowerGlobal(global, builder, identifiers)))
+    if (mlir::failed(
+            lowerGlobal(global, builder, identifiers, languageOptions)))
       return mlir::failure();
 
-  // EmitC's declaration emitter uses signature types for external functions.
+  // EmitC's declaration emitter uses signature types for bodyless functions.
   // DeclareFuncOp instead uses block arguments and is only suitable for
-  // definitions, so emit external declarations here before any calls.
+  // definitions, so emit bodyless declarations here before any calls.
   for (auto function : sourceModule.getOps<cir::FuncOp>())
     if (function.isDeclaration() &&
-        mlir::failed(lowerFunction(function, builder, identifiers)))
+        mlir::failed(
+            lowerFunction(function, builder, identifiers, languageOptions)))
       return mlir::failure();
 
   // C++ requires declarations before calls, including forward and mutual calls.
@@ -626,7 +846,8 @@ lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
     if (auto function = mlir::dyn_cast<cir::FuncOp>(operation)) {
       if (function.isDeclaration())
         continue;
-      if (mlir::failed(lowerFunction(function, builder, identifiers)))
+      if (mlir::failed(
+              lowerFunction(function, builder, identifiers, languageOptions)))
         return mlir::failure();
     } else if (mlir::isa<cir::GlobalOp>(operation))
       continue;

@@ -1,0 +1,14 @@
+# RUN: echo '!r = !cir.struct<"R" {!cir.int<u, 8>, !cir.int<s, 32>}> module attributes {dlti.dl_spec = #dlti.dl_spec<i32 = dense<64> : vector<2xi64>>} {cir.func private @use(!cir.ptr<!r>)}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=RECORD
+# RUN: echo 'module attributes {dlti.dl_spec = #dlti.dl_spec<!llvm.ptr = dense<32> : vector<4xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=POINTER
+# RUN: echo 'module attributes {dlti.dl_spec = #dlti.dl_spec<!llvm.ptr = dense<[64, 64, 64, 32]> : vector<4xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=INDEX
+# RUN: echo 'module attributes {dlti.dl_spec = #dlti.dl_spec<i128 = dense<128> : vector<2xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=FALLBACK
+# RUN: echo 'module attributes {dlti.dl_spec = #dlti.dl_spec<!cir.int<s, 32> = dense<64> : vector<2xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=DIRECT
+# RUN: echo 'module attributes {cir.layout = #dlti.dl_spec<!llvm.ptr = dense<[64, 64, 64, 32]> : vector<4xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=INDEX
+# RUN: echo 'module attributes {cir.layout = #dlti.dl_spec<i32 = dense<64> : vector<2xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=RECORD
+# RUN: echo 'module attributes {cir.layout = #dlti.dl_spec<!cir.int<s, 32> = dense<64> : vector<2xi64>>} {cir.func @empty() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=DIRECT
+
+# RECORD: input data layout conflicts with the conventional scalar/pointer64 profile
+# POINTER: only flat 64-bit pointers and indices with natural alignment are supported
+# INDEX: only flat 64-bit pointers and indices with natural alignment are supported
+# FALLBACK: input data layout conflicts with the conventional scalar/pointer64 profile
+# DIRECT: direct CIR type layout overrides are not supported

@@ -1,5 +1,9 @@
 #include "PrepareCIR.h"
 
+#include "PrepareObjects.h"
+
+#include "RecordLowering.h"
+
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
 #include "clang/CIR/Dialect/Passes.h"
 
@@ -26,7 +30,8 @@ bool isSupportedScalar(mlir::Type type) {
   if (mlir::isa<cir::BoolType, cir::SingleType, cir::DoubleType>(type))
     return true;
   if (auto pointer = mlir::dyn_cast<cir::PointerType>(type))
-    return !pointer.getAddrSpace() && isSupportedScalar(pointer.getPointee());
+    return !pointer.getAddrSpace() &&
+           circc::detail::isSupportedStorageType(pointer.getPointee());
   return false;
 }
 
@@ -186,9 +191,10 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
         alloca.getCleanupDestSlot() || alloca.getAnnotations())
       return alloca.emitError("dynamic, const, cleanup, and annotated allocas "
                               "are not yet supported");
-    if (!isSupportedScalar(alloca.getAddr().getType()))
+    if (!circc::detail::isSupportedStorageType(alloca.getAllocaType()))
       return alloca.emitError(
-          "only scalar static allocas are supported by CIR preparation");
+          "only scalar and supported record static allocas are supported by "
+          "CIR preparation");
     return mlir::success();
   }
 
@@ -251,6 +257,8 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
 mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>>
 circc::prepareCIR(mlir::ModuleOp sourceModule) {
   mlir::OwningOpRef<mlir::ModuleOp> prepared = sourceModule.clone();
+  if (mlir::failed(circc::detail::prepareObjects(*prepared)))
+    return mlir::failure();
   llvm::SmallVector<cir::FuncOp> structuredFunctions;
 
   // Fold only on the owned clone, before preflight rejects remaining const

@@ -41,7 +41,7 @@ build because packaged LLVM distributions do not include CIR.
 |------|---------|
 | `tools/circc/` | Command-line entry point |
 | `include/circc/` | Public translation interfaces |
-| `lib/Target/Cpp/` | CIR-to-C++ translation library |
+| `lib/Target/Cpp/` | CIR-to-C/C++ translation library |
 | `cmake/caches/LLVM.cmake` | CIR-enabled LLVM initial cache |
 | `cmake/toolchains/Clang.cmake` | Pixi Clang toolchain selection |
 | `pixi.toml` / `pixi.lock` | Pinned tools, platforms, and tasks |
@@ -143,7 +143,15 @@ Run selected regression test files or directories (builds `circc` first):
 
 ```console
 pixi run test test/globals.cir test/globals-invalid.test
+pixi run test test/c-output.cir test/c-compatibility.test
+pixi run test test/records.cir test/frontend-objects.test
+pixi run test test/pointer-arithmetic.cir test/pointer-arithmetic-invalid.test
 ```
+
+C/runtime changes should retain C11/C17/C23 and C++17/C++23 coverage where
+applicable. The object round trip requires the locally built Clang frontend;
+use its explicit Itanium target on Windows. `test/api.test` checks repeated
+translation and borrowed-input preservation across those five output modes.
 
 Runtime scalar, structured control-flow, constant-folding, frontend, and API
 regressions:

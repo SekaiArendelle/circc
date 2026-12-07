@@ -38,6 +38,7 @@
 module {
 // CHECK-NOT: {{.}}
 // CHECK: #include <stdint.h>
+// CHECK-NEXT: #include <stddef.h>
   cir.func private @folded_observe(!i)
 // CHECK-NEXT: void folded_observe(int32_t);
 
@@ -152,7 +153,7 @@ module {
   }
 // CHECK-NOT: {{.}}
 // CHECK: int32_t* folded_null() {
-// CHECK-NEXT:   return nullptr;
+// CHECK-NEXT:   return NULL;
 // CHECK-NEXT: }
 
   // Both an unread local and an unused load can disappear after their literal

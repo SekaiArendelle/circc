@@ -1,0 +1,115 @@
+// RUN: %circc translate --input=%s --language=c11 --output=%t.c
+// RUN: FileCheck %s --check-prefixes=CHECK,STDBOOL --match-full-lines --input-file=%t.c
+// RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c %S/Inputs/c-output-check.c -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language c17 --output=%t.c
+// RUN: FileCheck %s --check-prefixes=CHECK,STDBOOL --match-full-lines --input-file=%t.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c %S/Inputs/c-output-check.c -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c23 --output=%t.c
+// RUN: FileCheck %s --match-full-lines --input-file=%t.c
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c %S/Inputs/c-output-check.c -o %t.exe
+// RUN: %t.exe
+
+// Empty parameter lists are valid C11/C17 but trigger Clang's pedantic
+// strict-prototypes warning; preserve the existing emitter's spelling.
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+// STDBOOL-NEXT: #include <stdbool.h>
+// CHECK-NEXT: #include <stddef.h>
+
+!i = !cir.int<s, 32>
+!p = !cir.ptr<!i>
+module {
+  cir.global external @c_enabled = #cir.bool<true> : !cir.bool
+// CHECK-NEXT: bool c_enabled = true;
+  cir.global external @c_empty = #cir.ptr<null> : !p
+// CHECK-NEXT: int32_t* c_empty = NULL;
+// CHECK-NEXT: int32_t class(int32_t v1);
+
+  // C++ keywords, including alternative operator names, are valid C names.
+  cir.func @class(%value: !i) -> !i {
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t class(int32_t v1) {
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @and(%value: !cir.bool) -> !cir.bool {
+    %result = cir.not %value : !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool and(bool v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   v2 = !v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @c_false() -> !cir.bool {
+    %value = cir.const #cir.bool<false> : !cir.bool
+    cir.return %value : !cir.bool
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool c_false() {
+// CHECK-NEXT:   bool v1;
+// CHECK-NEXT:   v1 = false;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @c_null() -> !p {
+    %value = cir.const #cir.ptr<null> : !p
+    cir.return %value : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* c_null() {
+// CHECK-NEXT:   return NULL;
+// CHECK-NEXT: }
+
+  cir.func @c_update(%address: !p, %value: !i) -> !i {
+    %before = cir.load %address : !p, !i
+    cir.store %value, %address : !i, !p
+    cir.return %before : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t c_update(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   v3 = *v1;
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @c_choose(%condition: !cir.bool, %left: !i, %right: !i) -> !i {
+    cir.brcond %condition ^left, ^right
+  ^left:
+    cir.return %left : !i
+  ^right:
+    cir.return %right : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t c_choose(bool v1, int32_t v2, int32_t v3) {
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @c_call(%value: !i) -> !i {
+    %result = cir.call @class(%value) : (!i) -> !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t c_call(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   v2 = class(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

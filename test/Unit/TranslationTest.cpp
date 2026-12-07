@@ -2,9 +2,12 @@
 
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
 
+#include "mlir/Dialect/DLTI/DLTI.h"
 #include "mlir/Dialect/EmitC/IR/EmitC.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 
 #include "llvm/Support/raw_ostream.h"
@@ -18,32 +21,40 @@ static std::string printModule(mlir::ModuleOp sourceModule) {
   return text;
 }
 
-static bool checkUnchanged(mlir::MLIRContext &context, llvm::StringRef source,
-                           bool expectSuccess) {
-  auto sourceModule = mlir::parseSourceString<mlir::ModuleOp>(source, &context);
-  if (!sourceModule)
-    return false;
-  std::string original = printModule(*sourceModule);
-  std::string first;
-  for (unsigned attempt = 0; attempt != 2; ++attempt) {
-    std::string translated;
-    llvm::raw_string_ostream output(translated);
-    auto result = circc::translateToCpp(*sourceModule, output,
-                                        clang::LangStandard::lang_cxx23);
-    if (mlir::succeeded(result) != expectSuccess ||
-        printModule(*sourceModule) != original)
-      return false;
-    if (attempt == 0)
-      first = translated;
-    else if (translated != first)
-      return false;
+static bool checkUnchanged(mlir::ModuleOp sourceModule, bool expectSuccess) {
+  std::string original = printModule(sourceModule);
+  constexpr clang::LangStandard::Kind standards[] = {
+      clang::LangStandard::lang_c11, clang::LangStandard::lang_c17,
+      clang::LangStandard::lang_c23, clang::LangStandard::lang_cxx17,
+      clang::LangStandard::lang_cxx23};
+  for (clang::LangStandard::Kind standard : standards) {
+    std::string first;
+    for (unsigned attempt = 0; attempt != 2; ++attempt) {
+      std::string translated;
+      llvm::raw_string_ostream output(translated);
+      auto result = circc::translateToCpp(sourceModule, output, standard);
+      if (mlir::succeeded(result) != expectSuccess ||
+          printModule(sourceModule) != original)
+        return false;
+      if (attempt == 0)
+        first = translated;
+      else if (translated != first)
+        return false;
+    }
   }
   return true;
 }
 
+static bool checkUnchanged(mlir::MLIRContext &context, llvm::StringRef source,
+                           bool expectSuccess) {
+  auto sourceModule = mlir::parseSourceString<mlir::ModuleOp>(source, &context);
+  return sourceModule && checkUnchanged(*sourceModule, expectSuccess);
+}
+
 int main() {
   mlir::MLIRContext context;
-  context.loadDialect<cir::CIRDialect, mlir::emitc::EmitCDialect>();
+  context.loadDialect<cir::CIRDialect, mlir::DLTIDialect,
+                      mlir::emitc::EmitCDialect, mlir::LLVM::LLVMDialect>();
   mlir::ScopedDiagnosticHandler diagnostics(
       &context, [](mlir::Diagnostic &) { return mlir::success(); });
 
@@ -92,5 +103,131 @@ int main() {
   )cir",
                       false))
     return 3;
+
+  // Preserve aliases and reference slots in the borrowed module, including a
+  // slot load dominated by initialization in another block.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !R = !cir.struct<class "R" {!i}>
+    !obj = !cir.ptr<!R>
+    !slot = !cir.ptr<!obj>
+    module {
+      cir.func @base(%self: !obj, %value: !i)
+          func_info<#cir.cxx_ctor<!R, custom>> {
+        %slot = cir.alloca "reference" align(8) init const : !slot
+        cir.store %self, %slot : !obj, !slot
+        cir.br ^initialize
+      ^initialize:
+        %bound = cir.load %slot : !slot, !obj
+        %field = cir.get_member %bound[0] {name = "value"} : !obj -> !cir.ptr<!i>
+        cir.store %value, %field : !i, !cir.ptr<!i>
+        cir.return
+      }
+      cir.func private @complete(!obj, !i) alias(@base)
+          func_info<#cir.cxx_ctor<!R, custom>>
+      cir.func @construct(%value: !i) -> !i {
+        %object = cir.alloca "object" align(4) init : !obj
+        cir.call @complete(%object, %value) : (!obj, !i) -> ()
+        %field = cir.get_member %object[0] {name = "value"} : !obj -> !cir.ptr<!i>
+        %loaded = cir.load %field : !cir.ptr<!i>, !i
+        cir.return %loaded : !i
+      }
+    }
+  )cir",
+                      true))
+    return 4;
+
+  // Late failure must preserve aliases and reference slots after both rewrites.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !R = !cir.struct<class "R" {!i}>
+    !obj = !cir.ptr<!R>
+    !slot = !cir.ptr<!obj>
+    module {
+      cir.func @base(%self: !obj, %value: !i)
+          func_info<#cir.cxx_ctor<!R, custom>> {
+        %slot = cir.alloca "reference" align(8) init const : !slot
+        cir.store %self, %slot : !obj, !slot
+        cir.br ^initialize
+      ^initialize:
+        %bound = cir.load %slot : !slot, !obj
+        %field = cir.get_member %bound[0] {name = "value"} : !obj -> !cir.ptr<!i>
+        cir.store %value, %field : !i, !cir.ptr<!i>
+        cir.return
+      }
+      cir.func private @complete(!obj, !i) alias(@base)
+          func_info<#cir.cxx_ctor<!R, custom>>
+      cir.func @construct(%value: !i) -> !i {
+        %object = cir.alloca "object" align(4) init : !obj
+        cir.call @complete(%object, %value) : (!obj, !i) -> ()
+        %field = cir.get_member %object[0] {name = "value"} : !obj -> !cir.ptr<!i>
+        %loaded = cir.load %field : !cir.ptr<!i>, !i
+        %bad = cir.add sat %loaded, %value : !i
+        cir.return %bad : !i
+      }
+    }
+  )cir",
+                      false))
+    return 5;
+
+  // A detached clone cannot preserve an ancestor's pointer index layout,
+  // whether or not the translated module has a partial local specification.
+  auto outer = mlir::parseSourceString<mlir::ModuleOp>(R"cir(
+    module attributes {dlti.dl_spec = #dlti.dl_spec<
+        !llvm.ptr = dense<[64, 64, 64, 32]> : vector<4xi64>>} {
+      module @inherited {
+        cir.func @stride(%base: !cir.ptr<!cir.int<s, 8>>)
+            -> !cir.ptr<!cir.int<s, 8>> {
+          %count = cir.const #cir.int<4294967296> : !cir.int<u, 64>
+          %result = cir.ptr_stride %base, %count :
+              (!cir.ptr<!cir.int<s, 8>>, !cir.int<u, 64>)
+              -> !cir.ptr<!cir.int<s, 8>>
+          cir.return %result : !cir.ptr<!cir.int<s, 8>>
+        }
+      }
+      module @overlay attributes {dlti.dl_spec = #dlti.dl_spec<
+          i64 = dense<64> : vector<2xi64>>} {
+        cir.func @stride(%base: !cir.ptr<!cir.int<s, 8>>)
+            -> !cir.ptr<!cir.int<s, 8>> {
+          %count = cir.const #cir.int<4294967296> : !cir.int<u, 64>
+          %result = cir.ptr_stride %base, %count :
+              (!cir.ptr<!cir.int<s, 8>>, !cir.int<u, 64>)
+              -> !cir.ptr<!cir.int<s, 8>>
+          cir.return %result : !cir.ptr<!cir.int<s, 8>>
+        }
+      }
+    }
+  )cir",
+                                                       &context);
+  if (!outer)
+    return 6;
+  mlir::Attribute specification =
+      outer->getOperation()->removeAttr("dlti.dl_spec");
+  for (llvm::StringRef name : {"dlti.dl_spec", "cir.layout"}) {
+    outer->getOperation()->setAttr(name, specification);
+    if (mlir::failed(mlir::verify(*outer)))
+      return 6;
+    std::string original = printModule(*outer);
+    for (mlir::ModuleOp nested : outer->getOps<mlir::ModuleOp>())
+      if (!checkUnchanged(nested, false) || printModule(*outer) != original)
+        return 6;
+    outer->getOperation()->removeAttr(name);
+  }
+  if (!checkUnchanged(context, R"cir(
+    module attributes {cir.layout = #dlti.dl_spec<
+        i1 = dense<8> : vector<2xi64>,
+        i8 = dense<8> : vector<2xi64>,
+        i16 = dense<16> : vector<2xi64>,
+        i32 = dense<32> : vector<2xi64>,
+        i64 = dense<64> : vector<2xi64>,
+        !llvm.ptr = dense<64> : vector<4xi64>>} {
+      cir.func @identity(%value: !cir.ptr<!cir.int<s, 8>>)
+          -> !cir.ptr<!cir.int<s, 8>> {
+        cir.return %value : !cir.ptr<!cir.int<s, 8>>
+      }
+    }
+  )cir",
+                      true))
+    return 7;
   return 0;
 }

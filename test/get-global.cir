@@ -4,10 +4,11 @@
 // RUN: %t.exe
 
 // CHECK: #include <stdint.h>
+// CHECK-NEXT: #include <stddef.h>
 // CHECK-NEXT: static int32_t value = 12;
 // CHECK-NEXT: extern const int32_t answer = 42;
 // CHECK-NEXT: extern int32_t external_value;
-// CHECK-NEXT: int32_t* pointer = nullptr;
+// CHECK-NEXT: int32_t* pointer = NULL;
 
 !i = !cir.int<s, 32>
 !p = !cir.ptr<!i>

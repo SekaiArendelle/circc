@@ -6,7 +6,40 @@
 # RUN: FileCheck %s --check-prefix=VALID --input-file=%t.cpp
 # RUN: %clangxx -std=c++17 -fsyntax-only %t.cpp
 
+# C keywords must be rejected in both definitions and external declarations.
+# RUN: echo "module { cir.func @restrict() { cir.return } }" | not %circc translate --language=c11 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.func private @_Bool() }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.func @_Generic() { cir.return } }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.global external @restrict = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
+
+# stdbool.h macros collide even when the CIR module has no boolean types.
+# RUN: echo "module { cir.func @bool() { cir.return } }" | not %circc translate --language=c11 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.func private @true() }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.global external @false = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
+# RUN: echo "module { cir.global external @__bool_true_false_are_defined = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c11 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
+
+# Null constants require stddef.h, which defines both NULL and offsetof.
+# RUN: echo "module { cir.global external @empty = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>> cir.func @NULL() { cir.return } }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=NULL
+# RUN: echo "module { cir.global external @empty = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>> cir.func private @NULL() }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=NULL
+# RUN: echo "module { cir.global external @NULL = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>> }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=NULL
+# RUN: echo "module { cir.global external @empty = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>> cir.func @NULL() { cir.return } }" | not %circc translate --language=c++17 2>&1 | FileCheck %s --check-prefix=NULL
+# RUN: echo "module { cir.global external @empty = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>> cir.func @offsetof() { cir.return } }" | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=OFFSETOF
+
+# New C23 keywords remain ordinary identifiers in C17.
+# RUN: echo "module { cir.func @constexpr() { cir.return } cir.func @thread_local() { cir.return } cir.func @nullptr() { cir.return } }" | %circc translate --language=c17 --output=%t.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -fsyntax-only %t.c
+# RUN: echo "module { cir.func @constexpr() { cir.return } }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.func private @nullptr() }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.global external @thread_local = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
+# RUN: echo "module { cir.func @bool() { cir.return } }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
+# RUN: echo "module { cir.global external @true = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
+# RUN: echo "module { cir.func @false() { cir.return } }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
+
 # INVALID: error: function name is not a valid C++ identifier
+# C-INVALID: error: function name is not a valid C identifier
+# C-GLOBAL: error: global name is not a valid C identifier
+# NULL: error: source symbol 'NULL' conflicts with required C runtime support
+# OFFSETOF: error: source symbol 'offsetof' conflicts with required C runtime support
 
 # VALID: void class_name()
 # VALID: void final()

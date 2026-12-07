@@ -1,0 +1,206 @@
+# REQUIRES: cir-frontend
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -fclangir -emit-cir %S/Inputs/objects-input.cpp -o %t.cir
+# RUN: %circc translate --input=%t.cir --language=c11 --output=%t.c11.c
+# RUN: FileCheck %s --match-full-lines --input-file=%t.c11.c
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -O2 %t.c11.c %S/Inputs/objects-check.c -o %t.c11.exe
+# RUN: %t.c11.exe
+# RUN: %circc translate --input=%t.cir --language=c17 --output=%t.c
+# RUN: FileCheck %s --match-full-lines --input-file=%t.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -O2 %t.c %S/Inputs/objects-check.c -o %t.c17.exe
+# RUN: %t.c17.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -O0 %t.c %S/Inputs/objects-check.c -o %t.c17.o0.exe
+# RUN: %t.c17.o0.exe
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c %S/Inputs/objects-check.c -o %t.c23.exe
+# RUN: %t.c23.exe
+# RUN: %circc translate --input=%t.cir --language=c++17 --output=%t.cpp
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp %S/Inputs/objects-check.c -o %t.cpp17.exe
+# RUN: %t.cpp17.exe
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp %S/Inputs/objects-check.c -o %t.cpp23.exe
+# RUN: %t.cpp23.exe
+
+# CHECK: #include <stdint.h>
+# CHECK-NEXT: #include <stdbool.h>
+# CHECK-NEXT: #include <stddef.h>
+# CHECK-NEXT: #include <string.h>
+# CHECK-NEXT: struct circc_record_636c6173732e436f756e746572;
+# CHECK-NEXT: struct circc_record_7374727563742e506c61696e;
+# CHECK-NEXT: struct circc_record_636c6173732e436f756e746572 {
+# CHECK-NEXT:   int32_t circc_field_0;
+# CHECK-NEXT:   int32_t circc_field_1;
+# CHECK-NEXT: };
+# CHECK-NEXT: struct circc_record_7374727563742e506c61696e {
+# CHECK-NEXT:   int32_t circc_field_0;
+# CHECK-NEXT:   int32_t circc_field_1;
+# CHECK-NEXT: };
+# CHECK-NEXT: int32_t _ZNK7Counter3getEv(struct circc_record_636c6173732e436f756e746572* v1);
+# CHECK-NEXT: void _ZN7CounterC2Eii(struct circc_record_636c6173732e436f756e746572* v1, int32_t v2, int32_t v3);
+# CHECK-NEXT: void _ZN7Counter3addEi(struct circc_record_636c6173732e436f756e746572* v1, int32_t v2);
+# CHECK-NEXT: int32_t _Z8read_ptrPK7Counter(struct circc_record_636c6173732e436f756e746572* v1);
+# CHECK-NEXT: int32_t _Z8read_refRK7Counter(struct circc_record_636c6173732e436f756e746572* v1);
+# CHECK-NEXT: int32_t _ZNK5Plain3sumEv(struct circc_record_7374727563742e506c61696e* v1);
+# CHECK-NEXT: void _ZN7CounterC2Eii(struct circc_record_636c6173732e436f756e746572* v1, int32_t v2, int32_t v3) {
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v4;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572** v5 = &v4;
+# CHECK-NEXT:   int32_t v6;
+# CHECK-NEXT:   int32_t* v7 = &v6;
+# CHECK-NEXT:   int32_t v8;
+# CHECK-NEXT:   int32_t* v9 = &v8;
+# CHECK-NEXT:   v4 = v1;
+# CHECK-NEXT:   v6 = v2;
+# CHECK-NEXT:   v8 = v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v10 = v4;
+# CHECK-NEXT:   uint64_t v11 = offsetof(struct circc_record_636c6173732e436f756e746572, circc_field_0);
+# CHECK-NEXT:   uint64_t v12 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v13 = v12 + v11;
+# CHECK-NEXT:   int32_t* v14 = (int32_t*) v13;
+# CHECK-NEXT:   int32_t v15 = v6;
+# CHECK-NEXT:   *v14 = v15;
+# CHECK-NEXT:   uint64_t v16 = offsetof(struct circc_record_636c6173732e436f756e746572, circc_field_1);
+# CHECK-NEXT:   uint64_t v17 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v18 = v17 + v16;
+# CHECK-NEXT:   int32_t* v19 = (int32_t*) v18;
+# CHECK-NEXT:   int32_t v20 = v8;
+# CHECK-NEXT:   *v19 = v20;
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _ZNK7Counter3getEv(struct circc_record_636c6173732e436f756e746572* v1) {
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572** v3 = &v2;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v6 = v2;
+# CHECK-NEXT:   uint64_t v7 = offsetof(struct circc_record_636c6173732e436f756e746572, circc_field_0);
+# CHECK-NEXT:   uint64_t v8 = (uint64_t) v6;
+# CHECK-NEXT:   uint64_t v9 = v8 + v7;
+# CHECK-NEXT:   int32_t* v10 = (int32_t*) v9;
+# CHECK-NEXT:   int32_t v11 = *v10;
+# CHECK-NEXT:   v4 = v11;
+# CHECK-NEXT:   int32_t v12 = v4;
+# CHECK-NEXT:   return v12;
+# CHECK-NEXT: }
+# CHECK-NEXT: void _ZN7Counter3addEi(struct circc_record_636c6173732e436f756e746572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v7 = v3;
+# CHECK-NEXT:   int32_t v8 = v5;
+# CHECK-NEXT:   uint64_t v9 = offsetof(struct circc_record_636c6173732e436f756e746572, circc_field_1);
+# CHECK-NEXT:   uint64_t v10 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v11 = v10 + v9;
+# CHECK-NEXT:   int32_t* v12 = (int32_t*) v11;
+# CHECK-NEXT:   int32_t v13 = *v12;
+# CHECK-NEXT:   uint32_t v14 = (uint32_t) v8;
+# CHECK-NEXT:   uint32_t v15 = (uint32_t) v13;
+# CHECK-NEXT:   uint32_t v16 = v14 * v15;
+# CHECK-NEXT:   int32_t v17 = v16 <= 2147483647 ? (int32_t) v16 : -1 - (int32_t) ((uint32_t) (~v16));
+# CHECK-NEXT:   uint64_t v18 = offsetof(struct circc_record_636c6173732e436f756e746572, circc_field_0);
+# CHECK-NEXT:   uint64_t v19 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v20 = v19 + v18;
+# CHECK-NEXT:   int32_t* v21 = (int32_t*) v20;
+# CHECK-NEXT:   int32_t v22 = *v21;
+# CHECK-NEXT:   uint32_t v23 = (uint32_t) v22;
+# CHECK-NEXT:   uint32_t v24 = (uint32_t) v17;
+# CHECK-NEXT:   uint32_t v25 = v23 + v24;
+# CHECK-NEXT:   int32_t v26 = v25 <= 2147483647 ? (int32_t) v25 : -1 - (int32_t) ((uint32_t) (~v25));
+# CHECK-NEXT:   *v21 = v26;
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _ZNK5Plain3sumEv(struct circc_record_7374727563742e506c61696e* v1) {
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v2;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e** v3 = &v2;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v6 = v2;
+# CHECK-NEXT:   uint64_t v7 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_0);
+# CHECK-NEXT:   uint64_t v8 = (uint64_t) v6;
+# CHECK-NEXT:   uint64_t v9 = v8 + v7;
+# CHECK-NEXT:   int32_t* v10 = (int32_t*) v9;
+# CHECK-NEXT:   int32_t v11 = *v10;
+# CHECK-NEXT:   uint64_t v12 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v13 = (uint64_t) v6;
+# CHECK-NEXT:   uint64_t v14 = v13 + v12;
+# CHECK-NEXT:   int32_t* v15 = (int32_t*) v14;
+# CHECK-NEXT:   int32_t v16 = *v15;
+# CHECK-NEXT:   uint32_t v17 = (uint32_t) v11;
+# CHECK-NEXT:   uint32_t v18 = (uint32_t) v16;
+# CHECK-NEXT:   uint32_t v19 = v17 + v18;
+# CHECK-NEXT:   int32_t v20 = v19 <= 2147483647 ? (int32_t) v19 : -1 - (int32_t) ((uint32_t) (~v19));
+# CHECK-NEXT:   v4 = v20;
+# CHECK-NEXT:   int32_t v21 = v4;
+# CHECK-NEXT:   return v21;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _Z8read_ptrPK7Counter(struct circc_record_636c6173732e436f756e746572* v1) {
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572** v3 = &v2;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v6 = v2;
+# CHECK-NEXT:   int32_t v7 = _ZNK7Counter3getEv(v6);
+# CHECK-NEXT:   v4 = v7;
+# CHECK-NEXT:   int32_t v8 = v4;
+# CHECK-NEXT:   return v8;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _Z8read_refRK7Counter(struct circc_record_636c6173732e436f756e746572* v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3 = &v2;
+# CHECK-NEXT:   int32_t v4 = _ZNK7Counter3getEv(v1);
+# CHECK-NEXT:   v2 = v4;
+# CHECK-NEXT:   int32_t v5 = v2;
+# CHECK-NEXT:   return v5;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t object23(int32_t v1, int32_t v2) {
+# CHECK-NEXT:   int32_t v3;
+# CHECK-NEXT:   int32_t* v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8 = &v7;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572 v9;
+# CHECK-NEXT:   struct circc_record_636c6173732e436f756e746572* v10 = &v9;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e v11;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v12 = &v11;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e v13;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v14 = &v13;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   int32_t v15 = v3;
+# CHECK-NEXT:   int32_t v16 = v5;
+# CHECK-NEXT:   _ZN7CounterC2Eii(v10, v15, v16);
+# CHECK-NEXT:   int32_t v17 = v3;
+# CHECK-NEXT:   _ZN7Counter3addEi(v10, v17);
+# CHECK-NEXT:   uint64_t v18 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_0);
+# CHECK-NEXT:   uint64_t v19 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v20 = v19 + v18;
+# CHECK-NEXT:   int32_t* v21 = (int32_t*) v20;
+# CHECK-NEXT:   int32_t v22 = v3;
+# CHECK-NEXT:   *v21 = v22;
+# CHECK-NEXT:   uint64_t v23 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v24 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v25 = v24 + v23;
+# CHECK-NEXT:   int32_t* v26 = (int32_t*) v25;
+# CHECK-NEXT:   int32_t v27 = v5;
+# CHECK-NEXT:   *v26 = v27;
+# CHECK-NEXT:   uint64_t v28 = sizeof(struct circc_record_7374727563742e506c61696e);
+# CHECK-NEXT:   memmove(v14, v12, v28);
+# CHECK-NEXT:   int32_t v29 = _Z8read_ptrPK7Counter(v10);
+# CHECK-NEXT:   int32_t v30 = _Z8read_refRK7Counter(v10);
+# CHECK-NEXT:   uint32_t v31 = (uint32_t) v29;
+# CHECK-NEXT:   uint32_t v32 = (uint32_t) v30;
+# CHECK-NEXT:   uint32_t v33 = v31 + v32;
+# CHECK-NEXT:   int32_t v34 = v33 <= 2147483647 ? (int32_t) v33 : -1 - (int32_t) ((uint32_t) (~v33));
+# CHECK-NEXT:   int32_t v35 = _ZNK5Plain3sumEv(v14);
+# CHECK-NEXT:   uint32_t v36 = (uint32_t) v34;
+# CHECK-NEXT:   uint32_t v37 = (uint32_t) v35;
+# CHECK-NEXT:   uint32_t v38 = v36 + v37;
+# CHECK-NEXT:   int32_t v39 = v38 <= 2147483647 ? (int32_t) v38 : -1 - (int32_t) ((uint32_t) (~v38));
+# CHECK-NEXT:   v7 = v39;
+# CHECK-NEXT:   int32_t v40 = v7;
+# CHECK-NEXT:   return v40;
+# CHECK-NEXT: }
+# CHECK-NOT: {{.}}

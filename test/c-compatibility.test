@@ -1,0 +1,73 @@
+# Compile existing scalar, control-flow, global, and pointer fixtures as C.
+# Keep the C++ compilation and runtime checks in the original tests.
+# Empty parameter lists are valid C17; suppress Clang's pedantic warning.
+
+# RUN: %circc translate --input=%S/basic.cir --language=c17 --output=%t.c17.basic.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.basic.c -o %t.o
+# RUN: %circc translate --input=%S/branches.cir --language=c17 --output=%t.c17.branches.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.branches.c -o %t.o
+# RUN: %circc translate --input=%S/call.cir --language=c17 --output=%t.c17.call.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.call.c -o %t.o
+# RUN: %circc translate --input=%S/constants.cir --language=c17 --output=%t.c17.constants.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.constants.c -o %t.o
+# RUN: %circc translate --input=%S/folded-constants.cir --language=c17 --output=%t.c17.folded-constants.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.folded-constants.c -o %t.o
+# RUN: %circc translate --input=%S/frontend-metadata.cir --language=c17 --output=%t.c17.frontend-metadata.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.frontend-metadata.c -o %t.o
+# RUN: %circc translate --input=%S/get-global.cir --language=c17 --output=%t.c17.get-global.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.get-global.c -o %t.o
+# RUN: %circc translate --input=%S/globals.cir --language=c17 --output=%t.c17.globals.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.globals.c -o %t.o
+# RUN: %circc translate --input=%S/language.cir --language=c17 --output=%t.c17.language.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.language.c -o %t.o
+# RUN: %circc translate --input=%S/pointers.cir --language=c17 --output=%t.c17.pointers.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.pointers.c -o %t.o
+# RUN: %circc translate --input=%S/pointers-blocks.cir --language=c17 --output=%t.c17.pointers-blocks.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.pointers-blocks.c -o %t.o
+# RUN: %circc translate --input=%S/scalar-poison.cir --language=c17 --output=%t.c17.scalar-poison.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.scalar-poison.c -o %t.o
+# RUN: %circc translate --input=%S/scalars.cir --language=c17 --output=%t.c17.scalars.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.scalars.c -o %t.o
+# RUN: %circc translate --input=%S/structured.cir --language=c17 --output=%t.c17.structured.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.structured.c -o %t.o
+# RUN: %circc translate --input=%S/unreachable-blocks.cir --language=c17 --output=%t.c17.unreachable-blocks.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -c %t.c17.unreachable-blocks.c -o %t.o
+
+# Exercise selected scalar, structured, pointer, and folded-constant semantics.
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.scalars.c %t.c17.structured.c %t.c17.pointers.c %t.c17.pointers-blocks.c %t.c17.folded-constants.c %S/Inputs/c-compatibility-check.c -o %t.exe
+# RUN: %t.exe
+
+# RUN: %circc translate --input=%S/basic.cir --language=c23 --output=%t.c23.basic.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.basic.c -o %t.o
+# RUN: %circc translate --input=%S/branches.cir --language=c23 --output=%t.c23.branches.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.branches.c -o %t.o
+# RUN: %circc translate --input=%S/call.cir --language=c23 --output=%t.c23.call.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.call.c -o %t.o
+# RUN: %circc translate --input=%S/constants.cir --language=c23 --output=%t.c23.constants.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.constants.c -o %t.o
+# RUN: %circc translate --input=%S/folded-constants.cir --language=c23 --output=%t.c23.folded-constants.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.folded-constants.c -o %t.o
+# RUN: %circc translate --input=%S/frontend-metadata.cir --language=c23 --output=%t.c23.frontend-metadata.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.frontend-metadata.c -o %t.o
+# RUN: %circc translate --input=%S/get-global.cir --language=c23 --output=%t.c23.get-global.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.get-global.c -o %t.o
+# RUN: %circc translate --input=%S/globals.cir --language=c23 --output=%t.c23.globals.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.globals.c -o %t.o
+# RUN: %circc translate --input=%S/language.cir --language=c23 --output=%t.c23.language.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.language.c -o %t.o
+# RUN: %circc translate --input=%S/pointers.cir --language=c23 --output=%t.c23.pointers.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.pointers.c -o %t.o
+# RUN: %circc translate --input=%S/pointers-blocks.cir --language=c23 --output=%t.c23.pointers-blocks.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.pointers-blocks.c -o %t.o
+# RUN: %circc translate --input=%S/scalar-poison.cir --language=c23 --output=%t.c23.scalar-poison.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.scalar-poison.c -o %t.o
+# RUN: %circc translate --input=%S/scalars.cir --language=c23 --output=%t.c23.scalars.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.scalars.c -o %t.o
+# RUN: %circc translate --input=%S/structured.cir --language=c23 --output=%t.c23.structured.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.structured.c -o %t.o
+# RUN: %circc translate --input=%S/unreachable-blocks.cir --language=c23 --output=%t.c23.unreachable-blocks.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -c %t.c23.unreachable-blocks.c -o %t.o
+
+# Exercise selected scalar, structured, pointer, and folded-constant semantics.
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.scalars.c %t.c23.structured.c %t.c23.pointers.c %t.c23.pointers-blocks.c %t.c23.folded-constants.c %S/Inputs/c-compatibility-check.c -o %t.exe
+# RUN: %t.exe

@@ -143,6 +143,122 @@ lowerScalarUnary(mlir::Operation &operation, mlir::OpBuilder &builder,
   return mlir::success();
 }
 
+// Pointer arithmetic assumes that the source DLTI and target C ABI use flat,
+// integral 64-bit default pointers and indices with natural scalar storage
+// sizes. It supports scalar pointees and chains of pointers to those scalars;
+// records and other aggregates need a separate layout contract.
+mlir::FailureOr<uint64_t> scalarPointerElementSize(cir::PointerType pointer,
+                                                   mlir::Operation *operation) {
+  mlir::Type element = pointer.getPointee();
+  bool pointerElement = mlir::isa<cir::PointerType>(element);
+  while (auto nested = mlir::dyn_cast<cir::PointerType>(element))
+    element = nested.getPointee();
+
+  uint64_t size = 0;
+  if (auto integer = mlir::dyn_cast<cir::IntType>(element);
+      integer && integer.isFundamental())
+    size = integer.getWidth() / 8;
+  else if (mlir::isa<cir::BoolType>(element))
+    size = 1;
+  else if (mlir::isa<cir::SingleType>(element))
+    size = 4;
+  else if (mlir::isa<cir::DoubleType>(element))
+    size = 8;
+  else {
+    operation->emitError(
+        "pointer arithmetic supports only fundamental integer, "
+        "bool, f32, f64, and scalar pointer-chain pointees");
+    return mlir::failure();
+  }
+  return pointerElement ? 8 : size;
+}
+
+mlir::LogicalResult
+lowerPointerStride(cir::PtrStrideOp stride, mlir::OpBuilder &builder,
+                   llvm::DenseMap<mlir::Value, mlir::Value> &values) {
+  auto type = convertType(stride.getType(), stride, builder);
+  auto countType = convertType(stride.getStride().getType(), stride, builder);
+  if (mlir::failed(type) || mlir::failed(countType))
+    return mlir::failure();
+  auto size = scalarPointerElementSize(stride.getType(), stride);
+  if (mlir::failed(size))
+    return mlir::failure();
+
+  auto integer = mlir::cast<cir::IntType>(stride.getStride().getType());
+  // The pinned LLVM lowering treats narrow block arguments differently from
+  // operation results and widens before negating some narrow operation results.
+  // Only literal narrow counts have the straightforward CIR signedness rule.
+  if (integer.getWidth() != 64 &&
+      !stride.getStride().getDefiningOp<cir::ConstantOp>())
+    return stride.emitError("pointer strides require 64-bit runtime counts or "
+                            "narrow integer literals");
+
+  auto base = lookup(stride.getBase(), stride, values);
+  auto count = lookup(stride.getStride(), stride, values);
+  if (mlir::failed(base) || mlir::failed(count))
+    return mlir::failure();
+  mlir::Location location = stride.getLoc();
+  auto addressType = builder.getIntegerType(64, /*isSigned=*/false);
+  mlir::Value address =
+      scalarIntegerCast(builder, location, addressType, *base);
+  // Signed counts convert modulo 2^64, sign-extending narrow literals first;
+  // unsigned literals zero-extend. All scaling and addition then wrap unsigned.
+  mlir::Value offset =
+      scalarIntegerCast(builder, location, addressType, *count);
+  if (*size != 1)
+    offset = mlir::emitc::MulOp::create(
+        builder, location, addressType, offset,
+        scalarIntegerConstant(builder, location, addressType, *size));
+  // CIR lowers to an unflagged GEP. Typed C/C++ pointer addition would instead
+  // introduce immediate UB for unused out-of-allocation intermediate addresses.
+  auto result = mlir::emitc::AddOp::create(builder, location, addressType,
+                                           address, offset);
+  values[stride.getResult()] = mlir::emitc::CastOp::create(
+      builder, location, *type, result, /*pure=*/true);
+  return mlir::success();
+}
+
+mlir::LogicalResult
+lowerPointerDifference(cir::PtrDiffOp difference, mlir::OpBuilder &builder,
+                       llvm::DenseMap<mlir::Value, mlir::Value> &values) {
+  auto pointerType =
+      convertType(difference.getLhs().getType(), difference, builder);
+  auto type = convertType(difference.getType(), difference, builder);
+  if (mlir::failed(pointerType) || mlir::failed(type))
+    return mlir::failure();
+  auto integer = mlir::cast<cir::IntType>(difference.getType());
+  if (!integer.isSigned() || integer.getWidth() != 64)
+    return difference.emitError("pointer differences require a signed 64-bit "
+                                "result");
+  auto size =
+      scalarPointerElementSize(difference.getLhs().getType(), difference);
+  if (mlir::failed(size))
+    return mlir::failure();
+  auto lhs = lookup(difference.getLhs(), difference, values);
+  auto rhs = lookup(difference.getRhs(), difference, values);
+  if (mlir::failed(lhs) || mlir::failed(rhs))
+    return mlir::failure();
+
+  mlir::Location location = difference.getLoc();
+  auto addressType = builder.getIntegerType(64, /*isSigned=*/false);
+  mlir::Value left = scalarIntegerCast(builder, location, addressType, *lhs);
+  mlir::Value right = scalarIntegerCast(builder, location, addressType, *rhs);
+  auto bytes =
+      mlir::emitc::SubOp::create(builder, location, addressType, left, right);
+  auto resultType = mlir::cast<mlir::IntegerType>(*type);
+  mlir::Value result =
+      scalarIntegerResult(builder, location, resultType, bytes);
+  if (*size != 1)
+    // The positive signed divisor preserves negative differences without the
+    // unsigned conversion induced by sizeof. Ordinary division also refines
+    // LLVM's exact-division poison for an unused inexact difference.
+    result = mlir::emitc::DivOp::create(
+        builder, location, resultType, result,
+        scalarIntegerConstant(builder, location, resultType, *size));
+  values[difference.getResult()] = result;
+  return mlir::success();
+}
+
 mlir::LogicalResult
 lowerScalarComparison(cir::CmpOp comparison, mlir::OpBuilder &builder,
                       llvm::DenseMap<mlir::Value, mlir::Value> &values) {
@@ -378,6 +494,10 @@ lowerScalarOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
   if (mlir::isa<cir::IncOp, cir::DecOp, cir::MinusOp, cir::NotOp, cir::FNegOp>(
           operation))
     return lowerScalarUnary(operation, builder, values);
+  if (auto stride = mlir::dyn_cast<cir::PtrStrideOp>(operation))
+    return lowerPointerStride(stride, builder, values);
+  if (auto difference = mlir::dyn_cast<cir::PtrDiffOp>(operation))
+    return lowerPointerDifference(difference, builder, values);
   if (auto comparison = mlir::dyn_cast<cir::CmpOp>(operation))
     return lowerScalarComparison(comparison, builder, values);
   if (auto shift = mlir::dyn_cast<cir::ShiftOp>(operation))

@@ -7,7 +7,7 @@
 # RUN: not %circc 2>&1 | FileCheck %s --check-prefix=NO-COMMAND
 # RUN: not %circc help unknown 2>&1 | FileCheck %s --check-prefix=UNKNOWN-HELP
 # RUN: not %circc unknown 2>&1 | FileCheck %s --check-prefix=UNKNOWN-COMMAND
-# RUN: not %circc translate --language=c11 2>&1 | FileCheck %s --check-prefix=BAD-LANGUAGE
+# RUN: not %circc translate --language=c99 2>&1 | FileCheck %s --check-prefix=BAD-LANGUAGE
 # RUN: not %circc translate --language=c++99 2>&1 | FileCheck %s --check-prefix=BAD-STANDARD
 # RUN: not %circc translate --language=c++98 2>&1 | FileCheck %s --check-prefix=OLD-STANDARD
 # RUN: not %circc translate --language=cpp 2>&1 | FileCheck %s --check-prefix=CPP
@@ -27,15 +27,15 @@
 # TRANSLATE: USAGE: circc translate [options]
 # TRANSLATE: --input=<filename>
 # TRANSLATE: --output=<filename>
-# TRANSLATE: --language=<language>
+# TRANSLATE: --language=<language>  Select the output language (c11/17/23, c++11/14/17/20/23/26; default: c++17)
 # VERSION: circc version 0.1.0
 # NO-COMMAND: error: no command specified
 # UNKNOWN-HELP: error: unknown help topic 'unknown'
 # UNKNOWN-HELP-NEXT: hint: run 'circc help' to list available commands
 # UNKNOWN-COMMAND: error: unknown command 'unknown'
 # UNKNOWN-COMMAND-NEXT: hint: run 'circc help' to list available commands
-# BAD-LANGUAGE: error: invalid value 'c11' for option '--language'
-# BAD-LANGUAGE-NEXT: hint: supported values: c++11, c++14, c++17, c++20, c++23, c++26
+# BAD-LANGUAGE: error: invalid value 'c99' for option '--language'
+# BAD-LANGUAGE-NEXT: hint: supported values: c11, c17, c23, c++11, c++14, c++17, c++20, c++23, c++26
 # BAD-STANDARD: error: invalid value 'c++99' for option '--language'
 # OLD-STANDARD: error: invalid value 'c++98' for option '--language'
 # CPP: error: invalid value 'cpp' for option '--language'

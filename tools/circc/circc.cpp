@@ -40,7 +40,7 @@ llvm::cl::opt<std::string>
 
 llvm::cl::opt<std::string>
     Language("language", llvm::cl::desc("Select the output language"),
-             llvm::cl::value_desc("c++NN"), llvm::cl::init("c++17"),
+             llvm::cl::value_desc("cNN|c++NN"), llvm::cl::init("c++17"),
              llvm::cl::cat(TranslateCategory), llvm::cl::sub(TranslateCommand));
 
 void emitError(const llvm::Twine &message) {
@@ -70,7 +70,7 @@ void printTranslateHelp() {
                   "  --output=<filename>    Write source code to <filename> "
                   "(default: stdout)\n"
                   "  --language=<language>  Select the output language "
-                  "(c++11/14/17/20/23/26; default: c++17)\n";
+                  "(c11/17/23, c++11/14/17/20/23/26; default: c++17)\n";
 }
 
 int printHelp(llvm::StringRef topic) {
@@ -97,7 +97,8 @@ int printHelp(llvm::StringRef topic) {
 }
 
 clang::LangStandard::Kind parseOutputStandard(llvm::StringRef language) {
-  if (language != "c++11" && language != "c++14" && language != "c++17" &&
+  if (language != "c11" && language != "c17" && language != "c23" &&
+      language != "c++11" && language != "c++14" && language != "c++17" &&
       language != "c++20" && language != "c++23" && language != "c++26")
     return clang::LangStandard::lang_unspecified;
   return clang::LangStandard::getLangKind(language);
@@ -188,7 +189,8 @@ bool validateTranslateArguments(int argc, char **argv) {
           parseOutputStandard(value) == clang::LangStandard::lang_unspecified) {
         emitError(llvm::Twine("invalid value '") + value +
                   "' for option '--language'");
-        emitHint("supported values: c++11, c++14, c++17, c++20, c++23, c++26");
+        emitHint("supported values: c11, c17, c23, c++11, c++14, c++17, c++20, "
+                 "c++23, c++26");
         return false;
       }
       continue;

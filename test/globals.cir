@@ -7,6 +7,7 @@
 // RUN: %clangxx -std=c++17 -fsyntax-only %t.cpp
 
 // CHECK: #include <stdint.h>
+// CHECK-NEXT: #include <stddef.h>
 
 module {
   cir.global "private" external @declaration : !cir.int<s, 32>
@@ -34,7 +35,7 @@ module {
 // CHECK-NEXT: double real = 1.25000000000000000e+00;
 
   cir.global external @pointer = #cir.ptr<null> : !cir.ptr<!cir.int<s, 32>>
-// CHECK-NEXT: int32_t* pointer = nullptr;
+// CHECK-NEXT: int32_t* pointer = NULL;
 
   cir.global internal @zero = #cir.int<0> : !cir.int<s, 32>
 // CHECK-NEXT: static int32_t zero = 0;

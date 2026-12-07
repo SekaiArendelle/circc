@@ -3,6 +3,7 @@
 // RUN: %clangxx -std=c++17 -fsyntax-only %t.cpp
 
 // CHECK: #include <stdint.h>
+// CHECK-NEXT: #include <stddef.h>
 
 module {
   cir.func @boolean() -> !cir.bool {
@@ -28,7 +29,7 @@ module {
     cir.return %value : !cir.ptr<!cir.int<s, 32>>
   }
 // CHECK-NEXT: int32_t* null_pointer() {
-// CHECK-NEXT:   return nullptr;
+// CHECK-NEXT:   return NULL;
 // CHECK-NEXT: }
 // CHECK-NOT: {{.}}
 }

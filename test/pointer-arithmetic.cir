@@ -1,0 +1,540 @@
+// RUN: %circc translate --input=%s --language=c17 --output=%t.C
+// RUN: FileCheck %s --match-full-lines --check-prefixes=CHECK,C17 --input-file=%t.C
+// RUN: %clangxx -x c -std=c17 -O2 %t.C %S/Inputs/pointer-arithmetic-check.c -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.C
+// RUN: FileCheck %s --match-full-lines --input-file=%t.C
+// RUN: %clangxx -x c++ -std=c++17 -O2 %t.C %S/Inputs/pointer-arithmetic-check.c -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.C
+// RUN: FileCheck %s --match-full-lines --input-file=%t.C
+// RUN: %clangxx -x c++ -std=c++23 -O2 %t.C %S/Inputs/pointer-arithmetic-check.c -o %t.exe
+// RUN: %t.exe
+
+// This test uses the explicit flat integral 64-bit pointer/index implementation
+// profile and natural scalar storage sizes. Integer/pointer address round trips
+// and wrapped addresses are implementation assumptions, not portable C/C++.
+// No helper dereferences a pointer or uses typed pointer arithmetic.
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+// C17-NEXT: #include <stdbool.h>
+// CHECK-NEXT: #include <stddef.h>
+
+!i8 = !cir.int<s, 8>
+!i16 = !cir.int<s, 16>
+!i32 = !cir.int<s, 32>
+!i64 = !cir.int<s, 64>
+!u8 = !cir.int<u, 8>
+!u16 = !cir.int<u, 16>
+!u32 = !cir.int<u, 32>
+!u64 = !cir.int<u, 64>
+!p = !cir.ptr<!i32>
+module {
+  // The block-argument regression below selects declare-at-top output for the
+  // entire module, including these single-block functions.
+  cir.func @pointer_stride_i8(%base: !cir.ptr<!i8>, %count: !i64) -> !cir.ptr<!i8> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i8>, !i64) -> !cir.ptr<!i8>
+    cir.return %result : !cir.ptr<!i8>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t* pointer_stride_i8(int8_t* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int8_t* v6;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (int8_t*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_u16(%base: !cir.ptr<!u16>, %count: !i64) -> !cir.ptr<!u16> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!u16>, !i64) -> !cir.ptr<!u16>
+    cir.return %result : !cir.ptr<!u16>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t* pointer_stride_u16(uint16_t* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint16_t* v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 2;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (uint16_t*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_i32(%base: !cir.ptr<!i32>, %count: !i64) -> !cir.ptr<!i32> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i32>, !i64) -> !cir.ptr<!i32>
+    cir.return %result : !cir.ptr<!i32>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_stride_i32(int32_t* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (int32_t*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_u64(%base: !cir.ptr<!u64>, %count: !u64) -> !cir.ptr<!u64> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!u64>, !u64) -> !cir.ptr<!u64>
+    cir.return %result : !cir.ptr<!u64>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t* pointer_stride_u64(uint64_t* v1, uint64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t* v7;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = 8;
+// CHECK-NEXT:   v5 = v2 * v4;
+// CHECK-NEXT:   v6 = v3 + v5;
+// CHECK-NEXT:   v7 = (uint64_t*) v6;
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_bool(%base: !cir.ptr<!cir.bool>, %count: !i64) -> !cir.ptr<!cir.bool> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!cir.bool>, !i64) -> !cir.ptr<!cir.bool>
+    cir.return %result : !cir.ptr<!cir.bool>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool* pointer_stride_bool(bool* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   bool* v6;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (bool*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_f32(%base: !cir.ptr<!cir.float>, %count: !i64) -> !cir.ptr<!cir.float> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!cir.float>, !i64) -> !cir.ptr<!cir.float>
+    cir.return %result : !cir.ptr<!cir.float>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float* pointer_stride_f32(float* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   float* v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (float*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_f64(%base: !cir.ptr<!cir.double>, %count: !i64) -> !cir.ptr<!cir.double> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!cir.double>, !i64) -> !cir.ptr<!cir.double>
+    cir.return %result : !cir.ptr<!cir.double>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double* pointer_stride_f64(double* v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   double* v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 8;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (double*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_stride_pointer(%base: !cir.ptr<!p>, %count: !i64) -> !cir.ptr<!p> {
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!p>, !i64) -> !cir.ptr<!p>
+    cir.return %result : !cir.ptr<!p>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t** pointer_stride_pointer(int32_t** v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t** v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 8;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (int32_t**) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_i8(%base: !cir.ptr<!i32>) -> !cir.ptr<!i32> {
+    %count = cir.const #cir.int<-1> : !i8
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i32>, !i8) -> !cir.ptr<!i32>
+    cir.return %result : !cir.ptr<!i32>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_literal_i8(int32_t* v1) {
+// CHECK-NEXT:   int8_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   v2 = -1;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (int32_t*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_u8(%base: !cir.ptr<!i8>) -> !cir.ptr<!i8> {
+    %count = cir.const #cir.int<255> : !u8
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i8>, !u8) -> !cir.ptr<!i8>
+    cir.return %result : !cir.ptr<!i8>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t* pointer_literal_u8(int8_t* v1) {
+// CHECK-NEXT:   uint8_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int8_t* v6;
+// CHECK-NEXT:   v2 = 255;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (int8_t*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_i16(%base: !cir.ptr<!i8>) -> !cir.ptr<!i8> {
+    %count = cir.const #cir.int<-32768> : !i16
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i8>, !i16) -> !cir.ptr<!i8>
+    cir.return %result : !cir.ptr<!i8>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t* pointer_literal_i16(int8_t* v1) {
+// CHECK-NEXT:   int16_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int8_t* v6;
+// CHECK-NEXT:   v2 = -32768;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (int8_t*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_u16(%base: !cir.ptr<!i8>) -> !cir.ptr<!i8> {
+    %count = cir.const #cir.int<65535> : !u16
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i8>, !u16) -> !cir.ptr<!i8>
+    cir.return %result : !cir.ptr<!i8>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t* pointer_literal_u16(int8_t* v1) {
+// CHECK-NEXT:   uint16_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int8_t* v6;
+// CHECK-NEXT:   v2 = 65535;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (int8_t*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_i32(%base: !cir.ptr<!i32>) -> !cir.ptr<!i32> {
+    %count = cir.const #cir.int<-2> : !i32
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i32>, !i32) -> !cir.ptr<!i32>
+    cir.return %result : !cir.ptr<!i32>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_literal_i32(int32_t* v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   v2 = -2;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = v4 * v5;
+// CHECK-NEXT:   v7 = v3 + v6;
+// CHECK-NEXT:   v8 = (int32_t*) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_literal_u32(%base: !cir.ptr<!i8>) -> !cir.ptr<!i8> {
+    %count = cir.const #cir.int<4294967295> : !u32
+    %result = cir.ptr_stride %base, %count : (!cir.ptr<!i8>, !u32) -> !cir.ptr<!i8>
+    cir.return %result : !cir.ptr<!i8>
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t* pointer_literal_u32(int8_t* v1) {
+// CHECK-NEXT:   uint32_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int8_t* v6;
+// CHECK-NEXT:   v2 = 4294967295;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 + v4;
+// CHECK-NEXT:   v6 = (int8_t*) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_difference_i8(%left: !cir.ptr<!i8>, %right: !cir.ptr<!i8>) -> !i64 {
+    %result = cir.ptr_diff %left, %right : !cir.ptr<!i8> -> !i64
+    cir.return %result : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_difference_i8(int8_t* v1, int8_t* v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 - v4;
+// CHECK-NEXT:   v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @pointer_difference_u16(%left: !cir.ptr<!u16>, %right: !cir.ptr<!u16>) -> !i64 {
+    %result = cir.ptr_diff %left, %right : !cir.ptr<!u16> -> !i64
+    cir.return %result : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_difference_u16(uint16_t* v1, uint16_t* v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   int64_t v7;
+// CHECK-NEXT:   int64_t v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 - v4;
+// CHECK-NEXT:   v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   v7 = 2;
+// CHECK-NEXT:   v8 = v6 / v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_difference_i32(%left: !cir.ptr<!i32>, %right: !cir.ptr<!i32>) -> !i64 {
+    %result = cir.ptr_diff %left, %right : !cir.ptr<!i32> -> !i64
+    cir.return %result : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_difference_i32(int32_t* v1, int32_t* v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   int64_t v7;
+// CHECK-NEXT:   int64_t v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 - v4;
+// CHECK-NEXT:   v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   v7 = 4;
+// CHECK-NEXT:   v8 = v6 / v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_difference_f64(%left: !cir.ptr<!cir.double>, %right: !cir.ptr<!cir.double>) -> !i64 {
+    %result = cir.ptr_diff %left, %right : !cir.ptr<!cir.double> -> !i64
+    cir.return %result : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_difference_f64(double* v1, double* v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   int64_t v7;
+// CHECK-NEXT:   int64_t v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 - v4;
+// CHECK-NEXT:   v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   v7 = 8;
+// CHECK-NEXT:   v8 = v6 / v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @pointer_difference_pointer(%left: !cir.ptr<!p>, %right: !cir.ptr<!p>) -> !i64 {
+    %result = cir.ptr_diff %left, %right : !cir.ptr<!p> -> !i64
+    cir.return %result : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_difference_pointer(int32_t** v1, int32_t** v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   int64_t v7;
+// CHECK-NEXT:   int64_t v8;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (uint64_t) v2;
+// CHECK-NEXT:   v5 = v3 - v4;
+// CHECK-NEXT:   v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   v7 = 8;
+// CHECK-NEXT:   v8 = v6 / v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  // Discarding these results must not introduce immediate C/C++ UB.
+  cir.func @pointer_unused_stride(%base: !p, %count: !i64, %fallback: !i32) -> !i32 {
+    %unused = cir.ptr_stride %base, %count : (!p, !i64) -> !p
+    cir.return %fallback : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t pointer_unused_stride(int32_t* v1, int64_t v2, int32_t v3) {
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   int32_t* v9;
+// CHECK-NEXT:   v4 = (uint64_t) v1;
+// CHECK-NEXT:   v5 = (uint64_t) v2;
+// CHECK-NEXT:   v6 = 4;
+// CHECK-NEXT:   v7 = v5 * v6;
+// CHECK-NEXT:   v8 = v4 + v7;
+// CHECK-NEXT:   v9 = (int32_t*) v8;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @pointer_unused_difference(%left: !p, %right: !p, %fallback: !i64) -> !i64 {
+    %unused = cir.ptr_diff %left, %right : !p -> !i64
+    cir.return %fallback : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t pointer_unused_difference(int32_t* v1, int32_t* v2, int64_t v3) {
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   int64_t v7;
+// CHECK-NEXT:   int64_t v8;
+// CHECK-NEXT:   int64_t v9;
+// CHECK-NEXT:   v4 = (uint64_t) v1;
+// CHECK-NEXT:   v5 = (uint64_t) v2;
+// CHECK-NEXT:   v6 = v4 - v5;
+// CHECK-NEXT:   v7 = v6 <= 9223372036854775807 ? (int64_t) v6 : -1 - (int64_t) ((uint64_t) (~v6));
+// CHECK-NEXT:   v8 = 4;
+// CHECK-NEXT:   v9 = v7 / v8;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  // The intermediate pointer may be outside the allocation or wrap around.
+  // Only the final pointer is compared or dereferenced by the harness.
+  cir.func @pointer_round_trip(%base: !p, %out: !u64, %back: !u64) -> !p {
+    %outside = cir.ptr_stride %base, %out : (!p, !u64) -> !p
+    %result = cir.ptr_stride %outside, %back : (!p, !u64) -> !p
+    cir.return %result : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_round_trip(int32_t* v1, uint64_t v2, uint64_t v3) {
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   int32_t* v13;
+// CHECK-NEXT:   v4 = (uint64_t) v1;
+// CHECK-NEXT:   v5 = 4;
+// CHECK-NEXT:   v6 = v2 * v5;
+// CHECK-NEXT:   v7 = v4 + v6;
+// CHECK-NEXT:   v8 = (int32_t*) v7;
+// CHECK-NEXT:   v9 = (uint64_t) v8;
+// CHECK-NEXT:   v10 = 4;
+// CHECK-NEXT:   v11 = v3 * v10;
+// CHECK-NEXT:   v12 = v9 + v11;
+// CHECK-NEXT:   v13 = (int32_t*) v12;
+// CHECK-NEXT:   return v13;
+// CHECK-NEXT: }
+
+  // A full-width runtime block argument does not need narrow-index handling.
+  cir.func @pointer_stride_block(%base: !p, %count: !i64) -> !p {
+    cir.br ^stride(%base, %count : !p, !i64)
+  ^stride(%address: !p, %step: !i64):
+    %result = cir.ptr_stride %address, %step : (!p, !i64) -> !p
+    cir.return %result : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_stride_block(int32_t* v1, int64_t v2) {
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   int32_t* v10;
+// CHECK-NEXT:   int32_t* v11;
+// CHECK-NEXT:   int64_t v12;
+// CHECK-NEXT:   v3 = (int32_t*) v1;
+// CHECK-NEXT:   v4 = (int64_t) v2;
+// CHECK-NEXT:   v11 = v3;
+// CHECK-NEXT:   v12 = v4;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v5 = (uint64_t) v11;
+// CHECK-NEXT:   v6 = (uint64_t) v12;
+// CHECK-NEXT:   v7 = 4;
+// CHECK-NEXT:   v8 = v6 * v7;
+// CHECK-NEXT:   v9 = v5 + v8;
+// CHECK-NEXT:   v10 = (int32_t*) v9;
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: }
+
+  cir.func @pointer_null() -> !p {
+    %null = cir.const #cir.ptr<null> : !p
+    cir.return %null : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* pointer_null() {
+// CHECK-NEXT:   return NULL;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

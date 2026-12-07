@@ -1,0 +1,556 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp %S/Inputs/records-check.c -o %t.cpp17.exe
+// RUN: %t.cpp17.exe
+// RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp %S/Inputs/records-check.c -o %t.cpp23.exe
+// RUN: %t.cpp23.exe
+// RUN: %circc translate --input=%s --language=c11 --output=%t.c11
+// RUN: FileCheck %s --check-prefixes=CHECK,CSTD --match-full-lines --input-file=%t.c11
+// RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11 %S/Inputs/records-check.c -o %t.c11.exe
+// RUN: %t.c11.exe
+// RUN: %circc translate --input=%s --language=c17 --output=%t.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CSTD --match-full-lines --input-file=%t.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c %S/Inputs/records-check.c -o %t.c17.debug.exe
+// RUN: %t.c17.debug.exe
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c %S/Inputs/records-check.c -o %t.c17.exe
+// RUN: %t.c17.exe
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c %S/Inputs/records-check.c -o %t.c23.exe
+// RUN: %t.c23.exe
+
+!i = !cir.int<s, 32>
+!b = !cir.int<s, 8>
+!d = !cir.double
+!pair = !cir.struct<"Pair" {!i, !i}>
+!mixed = !cir.struct<"Mixed" {!b, !i, !d}>
+
+// CHECK: #include <stdint.h>
+// CSTD-NEXT: #include <stdbool.h>
+// CHECK-NEXT: #include <stddef.h>
+// CHECK-NEXT: #include <string.h>
+// CHECK-NEXT: struct circc_record_7374727563742e4d69786564;
+// CHECK-NEXT: struct circc_record_7374727563742e50616972;
+// CHECK-NEXT: struct circc_record_7374727563742e4d69786564 {
+// CHECK-NEXT:   int8_t circc_field_0;
+// CHECK-NEXT:   int32_t circc_field_1;
+// CHECK-NEXT:   double circc_field_2;
+// CHECK-NEXT: };
+// CHECK-NEXT: struct circc_record_7374727563742e50616972 {
+// CHECK-NEXT:   int32_t circc_field_0;
+// CHECK-NEXT:   int32_t circc_field_1;
+// CHECK-NEXT: };
+// CHECK-NEXT: int32_t record_extract(struct circc_record_7374727563742e50616972 v1);
+
+module {
+  cir.func @record_extract(%p: !pair) -> !i {
+    %x = cir.extract_member %p[0] : !pair -> !i
+    %y = cir.extract_member %p[1] : !pair -> !i
+    %sum = cir.add %x, %y : !i
+    cir.return %sum : !i
+  }
+// CHECK: int32_t record_extract(struct circc_record_7374727563742e50616972 v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   uint32_t v4;
+// CHECK-NEXT:   uint32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   v2 = v1.circc_field_0;
+// CHECK-NEXT:   v3 = v1.circc_field_1;
+// CHECK-NEXT:   v4 = (uint32_t) v2;
+// CHECK-NEXT:   v5 = (uint32_t) v3;
+// CHECK-NEXT:   v6 = v4 + v5;
+// CHECK-NEXT:   v7 = v6 <= 2147483647 ? (int32_t) v6 : -1 - (int32_t) ((uint32_t) (~v6));
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @record_copy(%a: !i, %b: !i) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %q = cir.alloca "q" align(4) : !cir.ptr<!pair>
+    %px = cir.get_member %p[0] {name = "ignored_hint"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %py = cir.get_member %p[1] {name = "also_ignored"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %px : !i, !cir.ptr<!i>
+    cir.store %b, %py : !i, !cir.ptr<!i>
+    cir.copy %p to %q : !cir.ptr<!pair>
+    %qx = cir.get_member %q[0] {name = "x"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %qy = cir.get_member %q[1] {name = "y"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %b, %qx : !i, !cir.ptr<!i>
+    %x = cir.load %px : !cir.ptr<!i>, !i
+    %y = cir.load %qy : !cir.ptr<!i>, !i
+    %sum = cir.add %x, %y : !i
+    cir.return %sum : !i
+  }
+// CHECK: int32_t record_copy(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v3;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v4;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v5;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   int32_t* v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   uint64_t v13;
+// CHECK-NEXT:   int32_t* v14;
+// CHECK-NEXT:   uint64_t v15;
+// CHECK-NEXT:   uint64_t v16;
+// CHECK-NEXT:   uint64_t v17;
+// CHECK-NEXT:   uint64_t v18;
+// CHECK-NEXT:   int32_t* v19;
+// CHECK-NEXT:   uint64_t v20;
+// CHECK-NEXT:   uint64_t v21;
+// CHECK-NEXT:   uint64_t v22;
+// CHECK-NEXT:   int32_t* v23;
+// CHECK-NEXT:   int32_t v24;
+// CHECK-NEXT:   int32_t v25;
+// CHECK-NEXT:   uint32_t v26;
+// CHECK-NEXT:   uint32_t v27;
+// CHECK-NEXT:   uint32_t v28;
+// CHECK-NEXT:   int32_t v29;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v6 = &v5;
+// CHECK-NEXT:   v7 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v8 = (uint64_t) v4;
+// CHECK-NEXT:   v9 = v8 + v7;
+// CHECK-NEXT:   v10 = (int32_t*) v9;
+// CHECK-NEXT:   v11 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v12 = (uint64_t) v4;
+// CHECK-NEXT:   v13 = v12 + v11;
+// CHECK-NEXT:   v14 = (int32_t*) v13;
+// CHECK-NEXT:   *v10 = v1;
+// CHECK-NEXT:   *v14 = v2;
+// CHECK-NEXT:   v15 = sizeof(struct circc_record_7374727563742e50616972);
+// CHECK-NEXT:   memmove(v6, v4, v15);
+// CHECK-NEXT:   v16 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v17 = (uint64_t) v6;
+// CHECK-NEXT:   v18 = v17 + v16;
+// CHECK-NEXT:   v19 = (int32_t*) v18;
+// CHECK-NEXT:   v20 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v21 = (uint64_t) v6;
+// CHECK-NEXT:   v22 = v21 + v20;
+// CHECK-NEXT:   v23 = (int32_t*) v22;
+// CHECK-NEXT:   *v19 = v2;
+// CHECK-NEXT:   v24 = *v10;
+// CHECK-NEXT:   v25 = *v23;
+// CHECK-NEXT:   v26 = (uint32_t) v24;
+// CHECK-NEXT:   v27 = (uint32_t) v25;
+// CHECK-NEXT:   v28 = v26 + v27;
+// CHECK-NEXT:   v29 = v28 <= 2147483647 ? (int32_t) v28 : -1 - (int32_t) ((uint32_t) (~v28));
+// CHECK-NEXT:   return v29;
+// CHECK-NEXT: }
+
+  cir.func @record_value(%a: !i, %b: !i) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %px = cir.get_member %p[0] {name = "x"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %py = cir.get_member %p[1] {name = "y"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %px : !i, !cir.ptr<!i>
+    cir.store %b, %py : !i, !cir.ptr<!i>
+    %v = cir.load %p : !cir.ptr<!pair>, !pair
+    %sum = cir.call @record_extract(%v) : (!pair) -> !i
+    cir.return %sum : !i
+  }
+// CHECK: int32_t record_value(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v3;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   int32_t* v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   int32_t* v12;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   v5 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v6 = (uint64_t) v4;
+// CHECK-NEXT:   v7 = v6 + v5;
+// CHECK-NEXT:   v8 = (int32_t*) v7;
+// CHECK-NEXT:   v9 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v10 = (uint64_t) v4;
+// CHECK-NEXT:   v11 = v10 + v9;
+// CHECK-NEXT:   v12 = (int32_t*) v11;
+// CHECK-NEXT:   *v8 = v1;
+// CHECK-NEXT:   *v12 = v2;
+// CHECK-NEXT:   v13 = v3;
+// CHECK-NEXT:   v14 = record_extract(v13);
+// CHECK-NEXT:   return v14;
+// CHECK-NEXT: }
+
+  cir.func @record_layout(%mark: !b, %number: !i, %scale: !d) -> !cir.bool {
+    %p = cir.alloca "p" align(8) : !cir.ptr<!mixed>
+    %q = cir.alloca "q" align(8) : !cir.ptr<!mixed>
+    %pm = cir.get_member %p[0] {name = "mark"} : !cir.ptr<!mixed> -> !cir.ptr<!b>
+    %pn = cir.get_member %p[1] {name = "number"} : !cir.ptr<!mixed> -> !cir.ptr<!i>
+    %ps = cir.get_member %p[2] {name = "scale"} : !cir.ptr<!mixed> -> !cir.ptr<!d>
+    cir.store %mark, %pm : !b, !cir.ptr<!b>
+    cir.store %number, %pn : !i, !cir.ptr<!i>
+    cir.store %scale, %ps : !d, !cir.ptr<!d>
+    cir.copy %p to %q : !cir.ptr<!mixed>
+    %qm = cir.get_member %q[0] {name = "mark"} : !cir.ptr<!mixed> -> !cir.ptr<!b>
+    %qn = cir.get_member %q[1] {name = "number"} : !cir.ptr<!mixed> -> !cir.ptr<!i>
+    %qs = cir.get_member %q[2] {name = "scale"} : !cir.ptr<!mixed> -> !cir.ptr<!d>
+    %m = cir.load %qm : !cir.ptr<!b>, !b
+    %n = cir.load %qn : !cir.ptr<!i>, !i
+    %s = cir.load %qs : !cir.ptr<!d>, !d
+    %meq = cir.cmp eq %m, %mark : !b
+    %neq = cir.cmp eq %n, %number : !i
+    %seq = cir.cmp eq %s, %scale : !d
+    %both = cir.and %meq, %neq : !cir.bool
+    %all = cir.and %both, %seq : !cir.bool
+    cir.return %all : !cir.bool
+  }
+// CHECK: bool record_layout(int8_t v1, int32_t v2, double v3) {
+// CHECK-NEXT:   struct circc_record_7374727563742e4d69786564 v4;
+// CHECK-NEXT:   struct circc_record_7374727563742e4d69786564* v5;
+// CHECK-NEXT:   struct circc_record_7374727563742e4d69786564 v6;
+// CHECK-NEXT:   struct circc_record_7374727563742e4d69786564* v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   int8_t* v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   uint64_t v13;
+// CHECK-NEXT:   uint64_t v14;
+// CHECK-NEXT:   int32_t* v15;
+// CHECK-NEXT:   uint64_t v16;
+// CHECK-NEXT:   uint64_t v17;
+// CHECK-NEXT:   uint64_t v18;
+// CHECK-NEXT:   double* v19;
+// CHECK-NEXT:   uint64_t v20;
+// CHECK-NEXT:   uint64_t v21;
+// CHECK-NEXT:   uint64_t v22;
+// CHECK-NEXT:   uint64_t v23;
+// CHECK-NEXT:   int8_t* v24;
+// CHECK-NEXT:   uint64_t v25;
+// CHECK-NEXT:   uint64_t v26;
+// CHECK-NEXT:   uint64_t v27;
+// CHECK-NEXT:   int32_t* v28;
+// CHECK-NEXT:   uint64_t v29;
+// CHECK-NEXT:   uint64_t v30;
+// CHECK-NEXT:   uint64_t v31;
+// CHECK-NEXT:   double* v32;
+// CHECK-NEXT:   int8_t v33;
+// CHECK-NEXT:   int32_t v34;
+// CHECK-NEXT:   double v35;
+// CHECK-NEXT:   bool v36;
+// CHECK-NEXT:   bool v37;
+// CHECK-NEXT:   bool v38;
+// CHECK-NEXT:   bool v39;
+// CHECK-NEXT:   bool v40;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v5 = &v4;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v7 = &v6;
+// CHECK-NEXT:   v8 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_0);
+// CHECK-NEXT:   v9 = (uint64_t) v5;
+// CHECK-NEXT:   v10 = v9 + v8;
+// CHECK-NEXT:   v11 = (int8_t*) v10;
+// CHECK-NEXT:   v12 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_1);
+// CHECK-NEXT:   v13 = (uint64_t) v5;
+// CHECK-NEXT:   v14 = v13 + v12;
+// CHECK-NEXT:   v15 = (int32_t*) v14;
+// CHECK-NEXT:   v16 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_2);
+// CHECK-NEXT:   v17 = (uint64_t) v5;
+// CHECK-NEXT:   v18 = v17 + v16;
+// CHECK-NEXT:   v19 = (double*) v18;
+// CHECK-NEXT:   *v11 = v1;
+// CHECK-NEXT:   *v15 = v2;
+// CHECK-NEXT:   *v19 = v3;
+// CHECK-NEXT:   v20 = sizeof(struct circc_record_7374727563742e4d69786564);
+// CHECK-NEXT:   memmove(v7, v5, v20);
+// CHECK-NEXT:   v21 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_0);
+// CHECK-NEXT:   v22 = (uint64_t) v7;
+// CHECK-NEXT:   v23 = v22 + v21;
+// CHECK-NEXT:   v24 = (int8_t*) v23;
+// CHECK-NEXT:   v25 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_1);
+// CHECK-NEXT:   v26 = (uint64_t) v7;
+// CHECK-NEXT:   v27 = v26 + v25;
+// CHECK-NEXT:   v28 = (int32_t*) v27;
+// CHECK-NEXT:   v29 = offsetof(struct circc_record_7374727563742e4d69786564, circc_field_2);
+// CHECK-NEXT:   v30 = (uint64_t) v7;
+// CHECK-NEXT:   v31 = v30 + v29;
+// CHECK-NEXT:   v32 = (double*) v31;
+// CHECK-NEXT:   v33 = *v24;
+// CHECK-NEXT:   v34 = *v28;
+// CHECK-NEXT:   v35 = *v32;
+// CHECK-NEXT:   v36 = v33 == v1;
+// CHECK-NEXT:   v37 = v34 == v2;
+// CHECK-NEXT:   v38 = v35 == v3;
+// CHECK-NEXT:   v39 = v36 & v37;
+// CHECK-NEXT:   v40 = v39 & v38;
+// CHECK-NEXT:   return v40;
+// CHECK-NEXT: }
+
+  cir.func @record_unused_member() -> !i {
+    %null = cir.const #cir.ptr<null> : !cir.ptr<!pair>
+    %unused = cir.get_member %null[1] {name = "y"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %answer = cir.const #cir.int<42> : !i
+    cir.return %answer : !i
+  }
+// CHECK: int32_t record_unused_member() {
+// CHECK-NEXT:   uint64_t v1;
+// CHECK-NEXT:   uint64_t v2;
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   v1 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v2 = (uint64_t) NULL;
+// CHECK-NEXT:   v3 = v2 + v1;
+// CHECK-NEXT:   v4 = (int32_t*) v3;
+// CHECK-NEXT:   v5 = 42;
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: }
+
+  cir.func @record_self_copy(%a: !i) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %px = cir.get_member %p[0] {name = "x"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %py = cir.get_member %p[1] {name = "y"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %px : !i, !cir.ptr<!i>
+    cir.store %a, %py : !i, !cir.ptr<!i>
+    cir.copy %p to %p : !cir.ptr<!pair>
+    %v = cir.load %px : !cir.ptr<!i>, !i
+    cir.return %v : !i
+  }
+// CHECK: int32_t record_self_copy(int32_t v1) {
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v2;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   int32_t* v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   int32_t* v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   v4 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v5 = (uint64_t) v3;
+// CHECK-NEXT:   v6 = v5 + v4;
+// CHECK-NEXT:   v7 = (int32_t*) v6;
+// CHECK-NEXT:   v8 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v9 = (uint64_t) v3;
+// CHECK-NEXT:   v10 = v9 + v8;
+// CHECK-NEXT:   v11 = (int32_t*) v10;
+// CHECK-NEXT:   *v7 = v1;
+// CHECK-NEXT:   *v11 = v1;
+// CHECK-NEXT:   v12 = sizeof(struct circc_record_7374727563742e50616972);
+// CHECK-NEXT:   memmove(v3, v3, v12);
+// CHECK-NEXT:   v13 = *v7;
+// CHECK-NEXT:   return v13;
+// CHECK-NEXT: }
+
+  cir.func @record_choose(%a: !i, %b: !i, %condition: !cir.bool) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %px = cir.get_member %p[0] {name = "x"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    %py = cir.get_member %p[1] {name = "y"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %px : !i, !cir.ptr<!i>
+    cir.store %b, %py : !i, !cir.ptr<!i>
+    %v = cir.load %p : !cir.ptr<!pair>, !pair
+    cir.brcond %condition ^left(%v : !pair), ^right(%v : !pair)
+  ^left(%first: !pair):
+    %x = cir.extract_member %first[0] : !pair -> !i
+    cir.return %x : !i
+  ^right(%second: !pair):
+    %y = cir.extract_member %second[1] : !pair -> !i
+    cir.return %y : !i
+  }
+// CHECK: int32_t record_choose(int32_t v1, int32_t v2, bool v3) {
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v4;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   int32_t* v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   int32_t* v13;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v14;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v15;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v16;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v17;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v18;
+// CHECK-NEXT:   int32_t v19;
+// CHECK-NEXT:   int32_t v20;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v21;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v22;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v5 = &v4;
+// CHECK-NEXT:   v6 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v7 = (uint64_t) v5;
+// CHECK-NEXT:   v8 = v7 + v6;
+// CHECK-NEXT:   v9 = (int32_t*) v8;
+// CHECK-NEXT:   v10 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v11 = (uint64_t) v5;
+// CHECK-NEXT:   v12 = v11 + v10;
+// CHECK-NEXT:   v13 = (int32_t*) v12;
+// CHECK-NEXT:   *v9 = v1;
+// CHECK-NEXT:   *v13 = v2;
+// CHECK-NEXT:   v14 = v4;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v15 = v14;
+// CHECK-NEXT:   v16 = v15;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v17 = v14;
+// CHECK-NEXT:   v18 = v17;
+// CHECK-NEXT:   if (v3) {
+// CHECK-NEXT:     v21 = v16;
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     v22 = v18;
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v19 = v21.circc_field_0;
+// CHECK-NEXT:   return v19;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v20 = v22.circc_field_1;
+// CHECK-NEXT:   return v20;
+// CHECK-NEXT: }
+
+  cir.func @record_swap(%a: !i, %b: !i, %count: !i) -> !i {
+    %p = cir.alloca "p" align(4) : !cir.ptr<!pair>
+    %p0 = cir.get_member %p[0] {name = "field"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %p0 : !i, !cir.ptr<!i>
+    %p1 = cir.get_member %p[1] {name = "field"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %a, %p1 : !i, !cir.ptr<!i>
+    %pv = cir.load %p : !cir.ptr<!pair>, !pair
+    %q = cir.alloca "q" align(4) : !cir.ptr<!pair>
+    %q0 = cir.get_member %q[0] {name = "field"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %b, %q0 : !i, !cir.ptr<!i>
+    %q1 = cir.get_member %q[1] {name = "field"} : !cir.ptr<!pair> -> !cir.ptr<!i>
+    cir.store %b, %q1 : !i, !cir.ptr<!i>
+    %qv = cir.load %q : !cir.ptr<!pair>, !pair
+    %zero = cir.const #cir.int<0> : !i
+    %one = cir.const #cir.int<1> : !i
+    cir.br ^loop(%pv, %qv, %count : !pair, !pair, !i)
+  ^loop(%left: !pair, %right: !pair, %remaining: !i):
+    %again = cir.cmp gt %remaining, %zero : !i
+    cir.brcond %again ^step, ^done
+  ^step:
+    %next = cir.sub nsw %remaining, %one : !i
+    cir.br ^loop(%right, %left, %next : !pair, !pair, !i)
+  ^done:
+    %result = cir.extract_member %left[0] : !pair -> !i
+    cir.return %result : !i
+  }
+// CHECK: int32_t record_swap(int32_t v1, int32_t v2, int32_t v3) {
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v4;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   int32_t* v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   uint64_t v12;
+// CHECK-NEXT:   int32_t* v13;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v14;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v15;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972* v16;
+// CHECK-NEXT:   uint64_t v17;
+// CHECK-NEXT:   uint64_t v18;
+// CHECK-NEXT:   uint64_t v19;
+// CHECK-NEXT:   int32_t* v20;
+// CHECK-NEXT:   uint64_t v21;
+// CHECK-NEXT:   uint64_t v22;
+// CHECK-NEXT:   uint64_t v23;
+// CHECK-NEXT:   int32_t* v24;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v25;
+// CHECK-NEXT:   int32_t v26;
+// CHECK-NEXT:   int32_t v27;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v28;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v29;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v30;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v31;
+// CHECK-NEXT:   int32_t v32;
+// CHECK-NEXT:   bool v33;
+// CHECK-NEXT:   uint32_t v34;
+// CHECK-NEXT:   uint32_t v35;
+// CHECK-NEXT:   uint32_t v36;
+// CHECK-NEXT:   int32_t v37;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v38;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v39;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v40;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v41;
+// CHECK-NEXT:   int32_t v42;
+// CHECK-NEXT:   int32_t v43;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v44;
+// CHECK-NEXT:   struct circc_record_7374727563742e50616972 v45;
+// CHECK-NEXT:   int32_t v46;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v5 = &v4;
+// CHECK-NEXT:   v6 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v7 = (uint64_t) v5;
+// CHECK-NEXT:   v8 = v7 + v6;
+// CHECK-NEXT:   v9 = (int32_t*) v8;
+// CHECK-NEXT:   *v9 = v1;
+// CHECK-NEXT:   v10 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v11 = (uint64_t) v5;
+// CHECK-NEXT:   v12 = v11 + v10;
+// CHECK-NEXT:   v13 = (int32_t*) v12;
+// CHECK-NEXT:   *v13 = v1;
+// CHECK-NEXT:   v14 = v4;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v16 = &v15;
+// CHECK-NEXT:   v17 = offsetof(struct circc_record_7374727563742e50616972, circc_field_0);
+// CHECK-NEXT:   v18 = (uint64_t) v16;
+// CHECK-NEXT:   v19 = v18 + v17;
+// CHECK-NEXT:   v20 = (int32_t*) v19;
+// CHECK-NEXT:   *v20 = v2;
+// CHECK-NEXT:   v21 = offsetof(struct circc_record_7374727563742e50616972, circc_field_1);
+// CHECK-NEXT:   v22 = (uint64_t) v16;
+// CHECK-NEXT:   v23 = v22 + v21;
+// CHECK-NEXT:   v24 = (int32_t*) v23;
+// CHECK-NEXT:   *v24 = v2;
+// CHECK-NEXT:   v25 = v15;
+// CHECK-NEXT:   v26 = 0;
+// CHECK-NEXT:   v27 = 1;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v28 = v14;
+// CHECK-NEXT:   v29 = v28;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v30 = v25;
+// CHECK-NEXT:   v31 = v30;
+// CHECK-NEXT:   v32 = (int32_t) v3;
+// CHECK-NEXT:   v44 = v29;
+// CHECK-NEXT:   v45 = v31;
+// CHECK-NEXT:   v46 = v32;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v33 = v46 > v26;
+// CHECK-NEXT:   if (v33) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v34 = (uint32_t) v46;
+// CHECK-NEXT:   v35 = (uint32_t) v27;
+// CHECK-NEXT:   v36 = v34 - v35;
+// CHECK-NEXT:   v37 = v36 <= 2147483647 ? (int32_t) v36 : -1 - (int32_t) ((uint32_t) (~v36));
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v38 = v45;
+// CHECK-NEXT:   v39 = v38;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v40 = v44;
+// CHECK-NEXT:   v41 = v40;
+// CHECK-NEXT:   v42 = (int32_t) v37;
+// CHECK-NEXT:   v44 = v39;
+// CHECK-NEXT:   v45 = v41;
+// CHECK-NEXT:   v46 = v42;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v43 = v44.circc_field_0;
+// CHECK-NEXT:   return v43;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

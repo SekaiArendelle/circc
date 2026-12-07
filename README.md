@@ -2,7 +2,8 @@
 
 `circc` is a work-in-progress CIR-to-C translator based on LLVM/ClangIR
 23.1.2. The translator lowers a growing CIR subset through MLIR's EmitC dialect
-and emits C++ source.
+and emits C11/C17/C23 or C++ source. C-compatible runtime code is the primary
+output goal; the default remains C++17 for command-line compatibility.
 
 ## Toolchain
 
@@ -51,20 +52,21 @@ packaged Pixi Clang remains the bootstrap compiler used to build the project.
 
 ## Command line
 
-`circc` uses subcommands and long options. The initial `translate` interface
-targets the C++ source emitted by MLIR's EmitC backend.
+`circc` uses subcommands and long options. The `translate` interface emits
+source through MLIR's EmitC backend.
 After building, run it through Pixi so its runtime libraries are available.
 
 ```console
 pixi run circc help
 pixi run circc help translate
 pixi run circc version
-pixi run circc translate --input=input.cir --output=output.cpp --language=c++17
+pixi run circc translate --input=input.cir --output=output.c --language=c17
 ```
 
-`--language` accepts `c++11`, `c++14`, `c++17`, `c++20`, `c++23`, and
-`c++26`. The default is `c++17`.
-The selected standard controls C++ keyword validation during translation.
+`--language` accepts `c11`, `c17`, `c23`, `c++11`, `c++14`, `c++17`, `c++20`,
+`c++23`, and `c++26`. The default is `c++17`. The selected standard controls
+identifier validation and boolean support. C11/C17 output includes
+`<stdbool.h>`; null pointers use `NULL` with `<stddef.h>` in every mode.
 
 ## Translation coverage
 
@@ -78,21 +80,45 @@ The supported subset includes fundamental 8/16/32/64-bit integers, booleans,
 float/double, scalar pointers, globals, direct calls, scalar conversions,
 arithmetic, comparisons, bitwise operations, and shifts. Integer operations
 retain CIR wrapping semantics, including narrow integer multiplication.
+Internal functions become `static` definitions and declarations, including
+recursive calls.
+
+Named, flat records with scalar/pointer fields become C-compatible `struct`
+declarations. Out-of-line nonvirtual methods and custom constructors become
+ordinary functions with explicit object pointers. Supported operations include
+field addresses and extraction, value loads/stores and calls, and whole-record
+copies using `memmove`. Record names encode the CIR kind and name; fields use
+storage indices. This representation does not establish a template mangling
+policy.
 
 Structured scopes, if/else, conditional expressions, while/do/for loops,
 break/continue, and early returns are normalized on a copy of the input module.
 Conditional expressions preserve short-circuit evaluation. The caller's module
 is unchanged by translation. Non-escaping scalar const locals initialized from
-literal values are folded before normalization. Other const allocas, dynamic
-allocas, cleanup and exception handling, aggregate objects, indirect calls, and
-ABI-specific interfaces are still unsupported and diagnosed. This is not yet
-general C++23 coverage.
+literal values are folded before normalization. Proven immutable slots for
+incoming pointer/reference parameters are replaced with their arguments, and
+strictly validated frontend constructor aliases are resolved on the copy.
+
+Nested records by value, arrays, unions, packed or over-aligned layouts, visible
+bitfield operations, nontrivial destruction, other const allocas, dynamic
+allocas, indirect calls, and ABI-specific interfaces remain unsupported.
+Inheritance, virtual dispatch, exceptions, and templates are outside the
+implemented subset. Validation uses the surviving CIR; it cannot recover source
+distinctions erased by the frontend. This is not yet general C++23 coverage.
 
 The frontend input contract is the supported subset of the pinned compiler's
 ordinary `-O0 -fclangir -emit-cir` output. Translation emits source for
 recompilation; it does not preserve an original target's ABI, linker names, or
 arbitrary target-specific attributes. Current layout checks assume conventional
-64-bit scalar/pointer alignment.
+64-bit scalar/pointer alignment. Explicit incompatible DLTI layouts are
+rejected, as are inherited layouts on modules passed through the API. Pointer
+stride and difference use unsigned address arithmetic rather than typed C
+pointer arithmetic, preserving discarded out-of-bounds computations without
+introducing eager undefined behavior. This assumes flat
+integral 64-bit pointers/indices and the implementation-defined pointer/integer
+conversions of the recompilation target. Runtime stride counts must be 64-bit;
+narrower literal counts are also supported. Record, array, void, and function
+pointees are not yet supported by pointer arithmetic.
 
 The pinned ClangIR frontend does not implement the MSVC C++ ABI. Header-free
 C++23 examples can be generated on Windows with an explicit Itanium target:
@@ -100,12 +126,13 @@ C++23 examples can be generated on Windows with an explicit Itanium target:
 ```console
 pixi run build-clang
 pixi run clang-cir --target=x86_64-unknown-linux-gnu -std=c++23 -fclangir -emit-cir input.cpp -o input.cir
-pixi run circc translate --input=input.cir --output=output.cpp --language=c++23
+pixi run circc translate --input=input.cir --output=output.c --language=c17
 ```
 
 Run `pixi run tests` for the regression suite. When `build/bin/clang`
-is available, the suite also runs a C++23 source-to-CIR-to-C++ compile/run test.
-Build it first with `pixi run build-clang` to enable that test.
+is available, the suite also runs C++23 frontend round trips, including
+nonvirtual objects recompiled and executed as C11/C17/C23 and C++17/C++23. Build it
+first with `pixi run build-clang` to enable those tests.
 
 ## Contributing
 

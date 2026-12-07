@@ -1,0 +1,31 @@
+# Proposed regression tests for the internal-function edit in edits.json.
+# RUN: echo 'module { cir.func internal @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTERNAL-VIS
+# RUN: echo 'module { cir.func internal public @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTERNAL-VIS
+# RUN: echo 'module { cir.func internal nested @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTERNAL-VIS
+# RUN: echo 'module { cir.func internal nested @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTERNAL-VIS
+# RUN: echo 'module { cir.func internal @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SOURCE-PUBLIC
+# RUN: echo 'module { cir.func internal public @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SOURCE-PUBLIC
+# RUN: echo 'module { cir.func private @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func nested @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func public @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func nested @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SOURCE-PUBLIC
+# RUN: echo 'module { cir.func public @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SOURCE-PUBLIC
+# RUN: echo 'module { cir.func internal private hidden @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func internal private protected @f() }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func comdat internal private @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func comdat @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=METADATA
+# RUN: echo 'module { cir.func linkonce @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=LINKAGE
+# RUN: echo 'module { cir.func inline_hint linkonce_odr @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=LINKAGE
+# RUN: echo 'module { cir.func cir_private private @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=LINKAGE
+# RUN: echo 'module { cir.func weak @f() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=LINKAGE
+# RUN: echo 'module { cir.func internal private @main() -> !cir.int<s, 32> { %zero = cir.const #cir.int<0> : !cir.int<s, 32> cir.return %zero : !cir.int<s, 32> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=MAIN
+# RUN: echo 'module { cir.func internal private @main() -> !cir.int<s, 32> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=MAIN
+# RUN: echo 'module { cir.func internal private @class() { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=IDENTIFIER
+
+# INTERNAL-VIS: internal functions require private symbol visibility
+# SOURCE-PUBLIC: symbol declaration cannot have public visibility
+# METADATA: function has visibility, ABI, or metadata attributes that are not yet supported
+# LINKAGE: only external and internal function linkage is supported
+# MAIN: main cannot have internal linkage
+# IDENTIFIER: function name is not a valid C++ identifier

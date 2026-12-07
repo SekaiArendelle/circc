@@ -1,0 +1,151 @@
+// RUN: %circc translate --input=%s --output=%t.c --language=c17
+// RUN: FileCheck %s --match-full-lines --check-prefixes=CHECK,C17 --input-file=%t.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c %S/Inputs/internal-functions-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --output=%t.c --language=c23
+// RUN: FileCheck %s --match-full-lines --input-file=%t.c
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c %S/Inputs/internal-functions-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --output=%t.cpp --language=c++17
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -O2 %t.cpp %S/Inputs/internal-functions-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --output=%t.cpp --language=c++23
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/internal-functions-check.cpp -o %t.exe
+// RUN: %t.exe
+
+!u = !cir.int<u, 32>
+
+module {
+// CHECK: #include <stdint.h>
+// C17-NEXT: #include <stdbool.h>
+
+// An unused internal declaration needs no out-of-TU definition.
+  cir.func internal private @internal_declaration(!u, !u) -> !u
+// CHECK-NEXT: static uint32_t internal_declaration(uint32_t, uint32_t);
+
+  cir.func private @external_step(!u) -> !u
+// CHECK-NEXT: uint32_t external_step(uint32_t);
+
+// Native DeclareFuncOp prototypes inherit the definitions' static specifier.
+// CHECK-NEXT: static uint32_t internal_step(uint32_t v1);
+// CHECK-NEXT: static bool internal_even(uint32_t v1);
+// CHECK-NEXT: static bool internal_odd(uint32_t v1);
+
+  cir.func @call_internal_forward(%value: !u) -> !u {
+    %result = cir.call @internal_step(%value) : (!u) -> !u
+    cir.return %result : !u
+  }
+// CHECK-NEXT: uint32_t call_internal_forward(uint32_t v1) {
+// CHECK-NEXT:   uint32_t v2;
+// CHECK-NEXT:   v2 = internal_step(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @call_internal_even(%value: !u) -> !cir.bool {
+    %result = cir.call @internal_even(%value) : (!u) -> !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NEXT: bool call_internal_even(uint32_t v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   v2 = internal_even(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @call_internal_odd(%value: !u) -> !cir.bool {
+    %result = cir.call @internal_odd(%value) : (!u) -> !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NEXT: bool call_internal_odd(uint32_t v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   v2 = internal_odd(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func internal private @internal_step(%value: !u) -> !u {
+    %result = cir.call @external_step(%value) : (!u) -> !u
+    cir.return %result : !u
+  }
+// CHECK-NEXT: static uint32_t internal_step(uint32_t v1) {
+// CHECK-NEXT:   uint32_t v2;
+// CHECK-NEXT:   v2 = external_step(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func internal private @internal_even(%value: !u) -> !cir.bool {
+    %zero = cir.const #cir.int<0> : !u
+    %isZero = cir.cmp eq %value, %zero : !u
+    cir.brcond %isZero ^base, ^recurse
+  ^base:
+    %yes = cir.const #cir.bool<true> : !cir.bool
+    cir.return %yes : !cir.bool
+  ^recurse:
+    %one = cir.const #cir.int<1> : !u
+    %next = cir.sub %value, %one : !u
+    %result = cir.call @internal_odd(%next) : (!u) -> !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NEXT: static bool internal_even(uint32_t v1) {
+// CHECK-NEXT:   uint32_t v2;
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   uint32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   v2 = 0;
+// CHECK-NEXT:   v3 = v1 == v2;
+// CHECK-NEXT:   if (v3) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v4 = true;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v5 = 1;
+// CHECK-NEXT:   v6 = v1 - v5;
+// CHECK-NEXT:   v7 = internal_odd(v6);
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func internal private @internal_odd(%value: !u) -> !cir.bool {
+    %zero = cir.const #cir.int<0> : !u
+    %isZero = cir.cmp eq %value, %zero : !u
+    cir.brcond %isZero ^base, ^recurse
+  ^base:
+    %no = cir.const #cir.bool<false> : !cir.bool
+    cir.return %no : !cir.bool
+  ^recurse:
+    %one = cir.const #cir.int<1> : !u
+    %next = cir.sub %value, %one : !u
+    %result = cir.call @internal_even(%next) : (!u) -> !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NEXT: static bool internal_odd(uint32_t v1) {
+// CHECK-NEXT:   uint32_t v2;
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   uint32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   v2 = 0;
+// CHECK-NEXT:   v3 = v1 == v2;
+// CHECK-NEXT:   if (v3) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v4 = false;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v5 = 1;
+// CHECK-NEXT:   v6 = v1 - v5;
+// CHECK-NEXT:   v7 = internal_even(v6);
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+// CHECK-NOT: {{.}}
+}

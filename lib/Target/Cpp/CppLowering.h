@@ -24,6 +24,11 @@ std::optional<mlir::LogicalResult>
 lowerScalarOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
                      llvm::DenseMap<mlir::Value, mlir::Value> &values);
 
+// An empty optional means the operation is not a recognized record operation.
+std::optional<mlir::LogicalResult>
+lowerRecordOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
+                     llvm::DenseMap<mlir::Value, mlir::Value> &values);
+
 } // namespace circc::detail
 
 #endif // CIRCC_LIB_TARGET_CPP_CPPLOWERING_H

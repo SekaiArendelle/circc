@@ -1,0 +1,170 @@
+# Reference-slot rejection remains the responsibility of preparation preflight.
+# Alias failures are diagnosed before any unsupported alias can be erased.
+
+# A binding needs the init flag.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Even an unused binding needs one initialization.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Multiple stores cannot define a binding.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Scalar const storage is not a reference-parameter slot.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !i) { %x = cir.alloca "value" align(4) init const : !cir.ptr<!i> cir.store %arg, %x : !i, !cir.ptr<!i> %v = cir.load %x : !cir.ptr<!i>, !i cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Poison is not an incoming argument.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot %bad = cir.const #cir.poison : !ptr cir.store %bad, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# A cast result is not the exact incoming argument.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !cir.ptr<!cir.int<u, 8>>) { %x = cir.alloca "reference" align(8) init const : !slot %bad = cir.cast bitcast %arg : !cir.ptr<!cir.int<u, 8>> -> !ptr cir.store %bad, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# The initializing argument must belong to the function entry block.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.br ^next(%arg : !ptr) ^next(%incoming: !ptr): cir.store %incoming, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Initialization must precede every load.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot %v = cir.load %x : !slot, !ptr cir.store %arg, %x : !ptr, !slot  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Initialization on only one branch does not dominate the merged load.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr, %c: !cir.bool) { %x = cir.alloca "reference" align(8) init const : !slot cir.brcond %c ^initialize, ^read ^initialize: cir.store %arg, %x : !ptr, !slot cir.br ^read ^read: %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Passing the slot address escapes it.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func private @escape(!slot) cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot cir.call @escape(%x) : (!slot) -> () %v = cir.load %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Volatile loads must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load volatile %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Volatile stores must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store volatile %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Atomic accesses must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load atomic(seq_cst) %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# A specialized dereference load is not an ordinary slot load.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load deref %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Unknown allocation attributes must not be erased.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot {unsupported = true} cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Unknown load attributes must not be erased.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr {unsupported = true} cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Alignment facts must agree with ordinary pointer-slot storage.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load align(16) %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Dynamic const allocations cannot become bindings.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr, %n: !cir.int<u, 64>) { %x = cir.alloca "reference" align(8) init const size(%n) : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr  cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# An alias target must exist.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=TARGET
+
+# An alias target must be defined.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func private @base(!obj) func_info<#cir.cxx_ctor<!R, custom>> cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DEFINED
+
+# Self aliases are cycles.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func private @complete(!obj) alias(@complete) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CHAIN
+
+# Mutual cycles are rejected.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func private @base(!obj) alias(@complete) func_info<#cir.cxx_ctor<!R, custom>> cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CHAIN
+
+# Validate chains before any normalization, including target-first order.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> cir.func private @outer(!obj) alias(@complete) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CHAIN
+
+# Alias-first chain order is also rejected.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func private @outer(!obj) alias(@complete) func_info<#cir.cxx_ctor<!R, custom>> cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CHAIN
+
+# Alias function types must match exactly.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj, !i) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=TYPE
+
+# A mangled-looking name cannot establish constructor semantics.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @ordinary(%arg: !obj) { cir.return } cir.func private @_ZN1RC1Ev(!obj) alias(@ordinary) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CUSTOM
+
+# A target also needs constructor func_info.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CUSTOM
+
+# Default constructor aliases are outside the initial custom subset.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, default>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CUSTOM
+
+# Copy constructor target metadata cannot match a custom alias.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, copy>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CUSTOM
+
+# Trivial semantics must not be silently erased.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom, trivial 1>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CUSTOM
+
+# Constructor records must be complete.
+# RUN: echo '!R = !cir.struct<class "R" incomplete> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RECORD
+
+# Nested records by value are not flat.
+# RUN: echo '!i = !cir.int<s, 32> !Inner = !cir.struct<"Inner" {!i}> !R = !cir.struct<class "R" {!Inner}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RECORD
+
+# Matching function types do not justify mismatched constructor records.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> !S = !cir.struct<class "S" {!i}> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!S, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=THIS
+
+# Non-C calling convention is unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) cc(spir_function) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Weak alias linkage is unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func weak private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Weak target linkage is unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func weak @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Comdat on an alias must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func comdat private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIASATTR
+
+# An alias personality must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) personality(@personality) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIASATTR
+
+# Unknown alias attributes must not disappear.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> attributes {unsupported = true} }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIASATTR
+
+# ABI-changing target argument attributes are unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj {llvm.signext}) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Unknown target attributes are unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> attributes {unsupported = true} { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Target personality semantics are unsupported.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) personality(@personality) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# Argument facts on the alias cannot be silently discarded.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj {llvm.nonnull}) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIASATTR
+
+# Nested symbol tables could hide uses from native replacement.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> module @nested { } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SCOPES
+
+# Unknown store attributes must not be erased.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const : !slot cir.store %arg, %x {unsupported = true} : !ptr, !slot %v = cir.load %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Over-aligned slots are outside the ordinary binding pattern.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(16) init const : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# Cleanup slots must not be erased.
+# RUN: echo '!i = !cir.int<s, 32> !ptr = !cir.ptr<!i> !slot = !cir.ptr<!ptr> module { cir.func @f(%arg: !ptr) { %x = cir.alloca "reference" align(8) init const cleanup_dest_slot : !slot cir.store %arg, %x : !ptr, !slot %v = cir.load %x : !slot, !ptr cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SLOT
+
+# A generic-form alias may carry a body even though custom syntax forbids it.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } "cir.func"() ({ ^entry(%arg: !obj): cir.return }) {sym_name = "complete", function_type = !cir.func<(!obj)>, aliasee = @base, func_info = #cir.cxx_ctor<!R, custom>} : () -> () }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=BODY
+
+# Root module metadata is outside the scope of native symbol replacement.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module attributes {cir.uses_alias = @complete} { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=MODULEUSE
+
+# DSO-local facts must match the target.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private dso_local @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DSO
+
+# No-inline annotations are accepted on definitions; other inline semantics fail.
+# RUN: echo '!i = !cir.int<s, 32> !R = !cir.struct<class "R" {!i}> !obj = !cir.ptr<!R> module { cir.func always_inline @base(%arg: !obj) func_info<#cir.cxx_ctor<!R, custom>> { cir.return } cir.func private @complete(!obj) alias(@base) func_info<#cir.cxx_ctor<!R, custom>> }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ATTR
+
+# BODY: error: constructor alias must have no body
+# MODULEUSE: error: constructor aliases in module attributes are not supported
+# DSO: error: constructor alias and target must have matching dso_local
+# SLOT: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+# TARGET: error: constructor alias target must name a cir.func
+# DEFINED: error: constructor alias target must have a definition
+# CHAIN: error: constructor alias cycles and chains are not supported
+# TYPE: error: constructor alias and target must have identical function types
+# CUSTOM: error: constructor alias normalization requires a nontrivial custom constructor func_info
+# RECORD: error: constructor alias normalization requires a complete flat record type
+# THIS: error: constructor explicit this pointer must match its func_info record
+# ATTR: error: constructor alias normalization does not support these function attributes, linkage, visibility, or calling convention
+# ALIASATTR: error: constructor alias has unsupported attributes
+# SCOPES: error: constructor aliases require a flat symbol table

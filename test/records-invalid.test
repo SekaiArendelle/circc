@@ -1,0 +1,31 @@
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"Empty" {}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=EMPTY
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"Packed" packed {!i}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PACKED
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"Padded" padded {!i}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PADDED
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.union<"U" {!i}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=UNION
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.struct<"A" {!i}> !b = !cir.struct<"B" {!a}> module { cir.func private @use(!cir.ptr<!b>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NESTED
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"A" {!cir.array<!i x 2>}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ARRAY
+# RUN: echo '!r = !cir.struct<"Virtual" {!cir.vptr}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VPTR
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i, !i}> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 8>}} { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIGN
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = false, record_align = 4>}} { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DTOR
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = cannot_pass_in_regs, has_trivial_dtor = true, record_align = 4>}} { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PASSING
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module { cir.func @copy(%a: !cir.ptr<!r>, %b: !cir.ptr<!r>) { cir.copy %a to %b volatile : !cir.ptr<!r> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOLATILE
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module { cir.func @copy(%a: !cir.ptr<!r>, %b: !cir.ptr<!r>) { cir.copy %a to %b skip_tail_padding : !cir.ptr<!r> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=TAIL
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module {cir.func @use(%base: !cir.ptr<!r>) -> !i { %q = cir.get_member %base[0] {name = "field"} : !cir.ptr<!r> -> !cir.ptr<!i> %v = cir.load %q : !cir.ptr<!i>, !i cir.return %v : !i } cir.func @NULL() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=MEMBERS-NULL
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module {cir.func @use(%base: !cir.ptr<!r>) -> !i { %q = cir.get_member %base[0] {name = "field"} : !cir.ptr<!r> -> !cir.ptr<!i> %v = cir.load %q : !cir.ptr<!i>, !i cir.return %v : !i } cir.func @size_t() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=MEMBERS-SIZET
+# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module {cir.func @copy(%a: !cir.ptr<!r>, %b: !cir.ptr<!r>) {cir.copy %a to %b : !cir.ptr<!r> cir.return} cir.func @memcpy() {cir.return}}' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=COPY-MEMCPY
+
+# MEMBERS-NULL: source symbol 'NULL' conflicts with required C runtime support
+# MEMBERS-SIZET: source symbol 'size_t' conflicts with required C runtime support
+# COPY-MEMCPY: source symbol 'memcpy' conflicts with required C runtime support
+# EMPTY: empty records are not yet supported
+# PACKED: packed and explicitly padded records
+# PADDED: packed and explicitly padded records
+# UNION: union records are not yet supported
+# NESTED: nested record fields by value
+# ARRAY: record fields must have supported scalar or pointer types
+# VPTR: record fields must have supported scalar or pointer types
+# ALIGN: does not match the natural C struct alignment
+# DTOR: records with nontrivial destruction
+# PASSING: special C++ argument passing
+# VOLATILE: volatile and tail-padding-skipping record copies
+# TAIL: volatile and tail-padding-skipping record copies
