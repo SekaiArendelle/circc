@@ -5,13 +5,16 @@
 #include "mlir/Dialect/DLTI/DLTI.h"
 #include "mlir/Dialect/EmitC/IR/EmitC.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/IR/Builders.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 
+#include "llvm/ADT/APFloat.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <cstdint>
 #include <string>
 
 static std::string printModule(mlir::ModuleOp sourceModule) {
@@ -526,5 +529,219 @@ int main() {
   )cir",
                       false))
     return 18;
+
+  // A2 consumes both uses of one immutable synthetic backing on the clone.
+  // The long suffix generates loops. An additional uninitialized straight-line
+  // function uses the same aligned array type under declarations-at-top.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !n = !cir.int<s, 64>
+    !a = !cir.array<!i x 9>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.global "private" constant cir_private @__const.shared = #cir.const_array<[#cir.int<7> : !i], trailing_zeros> : !a {alignment = 16 : i64}
+      cir.func @a2_suffix() -> !i {
+        %array = cir.alloca "cells" align(16) init : !ap
+        %source = cir.get_global @__const.shared : !ap
+        cir.copy %source align(16) to %array align(16) : !ap
+        %eight = cir.const #cir.int<8> : !n
+        %last = cir.get_element %array[%eight : !n] : !ap -> !ep
+        %loaded = cir.load %last : !ep, !i
+        cir.return %loaded : !i
+      }
+      cir.func @a2_shared() -> !i {
+        %array = cir.alloca "other" align(16) init : !ap
+        %source = cir.get_global @__const.shared : !ap
+        cir.copy %source to %array : !ap
+        %zero = cir.const #cir.int<0> : !n
+        %first = cir.get_element %array[%zero : !n] : !ap -> !ep
+        %loaded = cir.load %first : !ep, !i
+        cir.return %loaded : !i
+      }
+      cir.func @a2_straight() {
+        %array = cir.alloca "straight" align(16) : !ap
+        cir.return
+      }
+    }
+  )cir",
+                      true))
+    return 19;
+
+  // A legitimate copy must not conceal a separate address use of its backing.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !a = !cir.array<!i x 4>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.global "private" constant cir_private @__const.escaping = #cir.zero : !a
+      cir.func @a2_backing_escape() {
+        %array = cir.alloca "cells" align(16) init : !ap
+        %source = cir.get_global @__const.escaping : !ap
+        cir.copy %source to %array : !ap
+        %escape = cir.cast array_to_ptrdecay %source : !ap -> !ep
+        cir.return
+      }
+    }
+  )cir",
+                      false))
+    return 20;
+
+  // Preparation consumes the cloned backing before scalar lowering fails.
+  // Repeat failure in all five standards must retain the caller's copy and
+  // its source symbol, rather than leaving a partially normalized module.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !n = !cir.int<s, 64>
+    !a = !cir.array<!i x 9>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.global "private" constant cir_private @__const.late = #cir.zero : !a
+      cir.func @a2_late(%seed: !i) -> !i {
+        %array = cir.alloca "cells" align(16) init : !ap
+        %source = cir.get_global @__const.late : !ap
+        cir.copy %source to %array : !ap
+        %zero = cir.const #cir.int<0> : !n
+        %first = cir.get_element %array[%zero : !n] : !ap -> !ep
+        %loaded = cir.load %first : !ep, !i
+        %bad = cir.add sat %loaded, %seed : !i
+        cir.return %bad : !i
+      }
+    }
+  )cir",
+                      false))
+    return 21;
+
+  // The pinned ConstArrayAttr verifier accepts this wrong scalar element type.
+  if (!checkUnchanged(context, R"cir(
+    module {
+      cir.global external @a2_mistyped = #cir.const_array<[#cir.fp<1.000000e+00> : !cir.float], trailing_zeros> : !cir.array<!cir.int<s, 32> x 4>
+    }
+  )cir",
+                      false))
+    return 22;
+
+  // A1 storage admits this extent; an initializer-copy byte count cannot be
+  // represented by the pinned CopyOp's unsigned return type.
+  if (!checkUnchanged(context, R"cir(
+    !a = !cir.array<!cir.int<u, 8> x 4294967296>
+    !ap = !cir.ptr<!a>
+    module {
+      cir.global "private" constant cir_private @__const.too_large = #cir.zero : !a
+      cir.func @a2_copy_overflow() {
+        %array = cir.alloca "large" align(1) init : !ap
+        %source = cir.get_global @__const.too_large : !ap
+        cir.copy %source to %array : !ap
+        cir.return
+      }
+    }
+  )cir",
+                      false))
+    return 23;
+
+  // Module metadata lies outside the region visited by getSymbolUses. It must
+  // prevent consumption even though the ordinary GetGlobal/copy chain is valid.
+  if (!checkUnchanged(context, R"cir(
+    !a = !cir.array<!cir.int<s, 32> x 4>
+    !ap = !cir.ptr<!a>
+    module attributes {a2.keep = @__const.hidden} {
+      cir.global "private" constant cir_private @__const.hidden = #cir.zero : !a
+      cir.func @a2_hidden_reference() {
+        %array = cir.alloca "cells" align(16) init : !ap
+        %source = cir.get_global @__const.hidden : !ap
+        cir.copy %source to %array : !ap
+        cir.return
+      }
+    }
+  )cir",
+                      false))
+    return 24;
+
+  // Finite checking must also cover FP attributes installed through the API.
+  // These are well-formed native attrs, so constructing them does not rely on
+  // disabling MLIR's assertion-build attribute construction verification.
+  {
+    auto sourceModule = mlir::parseSourceString<mlir::ModuleOp>(R"cir(
+      module {
+        cir.global external @a2_nonfinite = #cir.zero : !cir.array<!cir.float x 4>
+      }
+    )cir",
+                                                                &context);
+    if (!sourceModule)
+      return 25;
+    auto global = sourceModule->lookupSymbol<cir::GlobalOp>("a2_nonfinite");
+    auto array = mlir::cast<cir::ArrayType>(global.getSymType());
+    mlir::Builder builder(&context);
+    const llvm::APFloat values[] = {
+        llvm::APFloat::getInf(llvm::APFloat::IEEEsingle()),
+        llvm::APFloat::getNaN(llvm::APFloat::IEEEsingle())};
+    for (const llvm::APFloat &value : values) {
+      auto attribute = cir::ConstArrayAttr::get(
+          array,
+          builder.getArrayAttr(
+              {cir::FPAttr::get(array.getElementType(), value)}),
+          3);
+      global.setInitialValueAttr(attribute);
+      if (!checkUnchanged(*sourceModule, false) ||
+          *global.getInitialValue() != attribute)
+        return 25;
+    }
+  }
+
+  // The last representable uint32 byte count has an enormous implicit suffix
+  // but needs constant-size generated loop IR. This is translation-only API
+  // coverage: it never allocates or executes the emitted array object.
+  if (!checkUnchanged(context, R"cir(
+    !a = !cir.array<!cir.int<u, 8> x 4294967295>
+    !ap = !cir.ptr<!a>
+    module {
+      cir.global "private" constant cir_private @__const.maximum = #cir.zero : !a
+      cir.func @a2_copy_maximum() {
+        %array = cir.alloca "large" align(1) init : !ap
+        %source = cir.get_global @__const.maximum : !ap
+        cir.copy %source to %array : !ap
+        cir.return
+      }
+    }
+  )cir",
+                      true))
+    return 26;
+
+  // The native global verifier trusts aggregate initializer types, and the
+  // custom printer derives its displayed type from the initializer. Check the
+  // actual stored type and attr as well as serialization after each failure.
+  {
+    auto sourceModule = mlir::parseSourceString<mlir::ModuleOp>(R"cir(
+      module {
+        cir.global external @a2_mismatched = #cir.zero : !cir.array<!cir.int<s, 32> x 4>
+      }
+    )cir",
+                                                                &context);
+    if (!sourceModule)
+      return 27;
+    auto global = sourceModule->lookupSymbol<cir::GlobalOp>("a2_mismatched");
+    auto storageType = mlir::cast<cir::ArrayType>(global.getSymType());
+    auto initializerType = cir::ArrayType::get(storageType.getElementType(), 5);
+    mlir::Builder builder(&context);
+    const mlir::Attribute initializers[] = {
+        cir::ConstArrayAttr::get(
+            initializerType,
+            builder.getArrayAttr(
+                {cir::IntAttr::get(storageType.getElementType(), int64_t{1}),
+                 cir::IntAttr::get(storageType.getElementType(), int64_t{2})}),
+            3),
+        cir::ZeroAttr::get(initializerType)};
+    for (mlir::Attribute initializer : initializers) {
+      global.setInitialValueAttr(initializer);
+      if (mlir::failed(mlir::verify(*sourceModule)) ||
+          !checkUnchanged(*sourceModule, false) ||
+          global.getSymType() != storageType ||
+          *global.getInitialValue() != initializer)
+        return 27;
+    }
+  }
+
   return 0;
 }

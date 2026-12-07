@@ -9,6 +9,10 @@
 
 #include <optional>
 
+namespace clang {
+class LangOptions;
+} // namespace clang
+
 namespace cir {
 class GlobalOp;
 } // namespace cir
@@ -28,7 +32,8 @@ mlir::FailureOr<mlir::Type> convertArrayStorageType(mlir::Type type,
                                                     mlir::Operation *context,
                                                     mlir::OpBuilder &builder);
 
-/// Convert only a matching #cir.zero global array initializer to {0}. This
+/// Convert matching #cir.zero or an exactly typed, finite primitive constant
+/// list to a portable brace initializer, omitting a checked zero suffix. This
 /// attribute is valid only in a global initializer, never a scalar LiteralOp.
 mlir::FailureOr<mlir::Attribute>
 convertArrayGlobalInitializer(cir::GlobalOp global, mlir::OpBuilder &builder);
@@ -36,9 +41,28 @@ convertArrayGlobalInitializer(cir::GlobalOp global, mlir::OpBuilder &builder);
 /// Validate storage-only array uses before native storage operations can be
 /// created. On the caller's owned clone, replace checked GetElementOp with CIR
 /// array_to_ptrdecay plus PtrStrideOp. Discard the clone on failure. Run before
-/// preparation preflight/hoisting; sourceModule borrowed by the public API must
-/// never be passed here.
+/// preparation preflight/hoisting. Also preflight and replace proven synthetic
+/// backing-global initializer copies, in place, with scalar stores and bounded
+/// zero-fill loops. Consume a backing symbol only if every enumerated use is
+/// part of these chains. sourceModule borrowed by the public API must never be
+/// passed here.
 mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule);
+
+/// Emit private native structs for align(16) local arrays. Each struct has one
+/// aligned native ArrayType field, and its lvalue MemberOp result is the same
+/// storage token used for naturally aligned A1 arrays. Run after record
+/// declarations and before globals/functions. Source record admission and
+/// general type conversion remain unchanged.
+mlir::LogicalResult
+lowerArrayStorageDeclarations(mlir::ModuleOp sourceModule,
+                              mlir::OpBuilder &builder,
+                              const clang::LangOptions &languageOptions);
+
+/// Validate and emit the alignment prefix adjacent to the next array GlobalOp.
+/// Call after all other global conversion succeeds, immediately before create.
+mlir::LogicalResult
+lowerArrayGlobalAlignment(cir::GlobalOp global, mlir::OpBuilder &builder,
+                          const clang::LangOptions &languageOptions);
 
 /// Recognize array allocas, array global addresses, and array_to_ptrdecay.
 /// Unlike scalar addresses, an array storage address maps to a native ArrayType

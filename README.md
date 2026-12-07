@@ -95,9 +95,21 @@ pointer endpoints, other bitcasts, broader pointer reinterpretation/load models,
 and pointer/integer casts remain unsupported.
 
 Fixed one-dimensional arrays of fundamental integer, boolean, float, and double
-elements support uninitialized local storage, canonical zero-initialized global
-definitions, and external declarations. Extents and total storage bytes must be
-positive and fit in signed 64 bits; storage uses natural element alignment.
+elements support uninitialized local storage, typed finite constant-list global
+definitions, canonical zero initialization, and external declarations. Ordinary
+local constant initialization through a private immutable frontend backing global
+and one initialization copy becomes typed element stores at that copy's original
+location. Partial lists receive a typed zero suffix; long implicit suffixes use a
+compact loop. General array values and array copies remain unsupported.
+
+Extents and total element storage bytes must be positive and fit in signed 64
+bits. Initializer copies additionally require a byte count representable by both
+uint32_t and unsigned. Array storage accepts natural element alignment, or
+alignment 16 for at least 16 bytes of elements. Aligned locals use a private
+wrapper with an aligned native array field; only that real array is exposed to
+element operations, so element stride and array size remain unchanged. A local
+wrapper's padded storage size must also fit in signed 64 bits. Generated wrapper
+tags encode the element type and extent; conflicting source symbols are rejected.
 Array decay and element-address operations yield ordinary element pointers.
 Element-address calculations use the same flat 64-bit address profile as pointer
 arithmetic, without runtime bounds checks. Runtime indices must be 64-bit;
@@ -126,9 +138,9 @@ lexical fallthrough, and branch arguments. Break targets the nearest loop or
 switch; continue targets a loop body across intervening switches. Range cases,
 statements before cases, and indirect case labels remain unsupported.
 
-Aggregate array values and copies, nonzero array initializers, strings, other
-array shapes, and array record fields remain unsupported. Nested records by
-value, unions, packed or over-aligned layouts, visible bitfield operations,
+Aggregate array values and general array copies, strings, other array shapes,
+and array record fields remain unsupported. Nested records by value, unions,
+packed or over-aligned record layouts, visible bitfield operations,
 nontrivial destruction, other const allocas, dynamic allocas, indirect calls,
 and ABI-specific interfaces remain unsupported.
 Inheritance, virtual dispatch, exceptions, and templates are outside the

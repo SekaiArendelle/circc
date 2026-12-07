@@ -155,21 +155,21 @@
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-LOCAL.stdout
 # UNKNOWN-LOCAL: error: unsupported array alloca attributes
 
-# Intent (ALIGNED16-LOCAL): Reject s32[4] with the enhanced align16 that ordinary frontend arrays of at least 16 bytes request.
-# Evidence: checkArrayAlignment limits storage alignment to natural element alignment (4).
-# Observed: Array preflight rejects this input before array normalization.
-# RUN: echo 'module { cir.func @f() { %array = cir.alloca "cells" align(16) : !cir.ptr<!cir.array<!cir.int<s, 32> x 4>> cir.return } }' | not %circc translate > %t.ALIGNED16-LOCAL.stdout 2> %t.ALIGNED16-LOCAL.stderr
-# RUN: FileCheck %s --check-prefix=ALIGNED16-LOCAL --input-file=%t.ALIGNED16-LOCAL.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIGNED16-LOCAL.stdout
-# ALIGNED16-LOCAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+# Intent (SMALL-ALIGN16-LOCAL): Reject align16 for s32[3], whose twelve element bytes fall below the A2 threshold.
+# Evidence: the A2 bridge requires at least sixteen array element bytes.
+# Observed: Project array preflight rejects this input after native parsing/verification.
+# RUN: echo 'module { cir.func @f() { %array = cir.alloca "cells" align(16) : !cir.ptr<!cir.array<!cir.int<s, 32> x 3>> cir.return } }' | not %circc translate > %t.SMALL-ALIGN16-LOCAL.stdout 2> %t.SMALL-ALIGN16-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=SMALL-ALIGN16-LOCAL --input-file=%t.SMALL-ALIGN16-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SMALL-ALIGN16-LOCAL.stdout
+# SMALL-ALIGN16-LOCAL: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements
 
 # Intent (NONPOWER-ALIGN): Reject a positive but non-power-of-two local alignment.
 # Evidence: checkArrayAlignment calls isPowerOf2_64, unlike the Alloca IntMinValue<1> native constraint.
-# Observed: Array preflight rejects this input before array normalization.
+# Observed: Project array preflight rejects this input after native parsing/verification.
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(3) : !ap cir.return } }' | not %circc translate > %t.NONPOWER-ALIGN.stdout 2> %t.NONPOWER-ALIGN.stderr
 # RUN: FileCheck %s --check-prefix=NONPOWER-ALIGN --input-file=%t.NONPOWER-ALIGN.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NONPOWER-ALIGN.stdout
-# NONPOWER-ALIGN: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+# NONPOWER-ALIGN: error: array storage requires a positive power-of-two alignment
 
 # Intent (ZERO-ALIGN-LOCAL): Reject zero local alignment; retain verifier precedence evidence.
 # Evidence: CIROps.td Alloca alignment is I64Attr with IntMinValue<1>.
@@ -197,43 +197,27 @@
 
 # Intent (ZERO-ALIGN-GLOBAL): Reject zero explicit global alignment.
 # Evidence: Global alignment has no native IntMinValue; A1 checkArrayAlignment checks positive power of two.
-# Observed: Array preflight rejects this input before array normalization.
+# Observed: Project array preflight rejects this input after native parsing/verification.
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {alignment = 0 : i64} }' | not %circc translate > %t.ZERO-ALIGN-GLOBAL.stdout 2> %t.ZERO-ALIGN-GLOBAL.stderr
 # RUN: FileCheck %s --check-prefix=ZERO-ALIGN-GLOBAL --input-file=%t.ZERO-ALIGN-GLOBAL.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ZERO-ALIGN-GLOBAL.stdout
-# ZERO-ALIGN-GLOBAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+# ZERO-ALIGN-GLOBAL: error: array storage requires a positive power-of-two alignment
 
-# Intent (ALIGNED16-GLOBAL): Reject an overaligned global even with a canonical zero initializer.
-# Evidence: checkArrayAlignment, then ordinary lowerGlobal alignment guard.
-# Observed: Array preflight rejects this input before array normalization.
+# Intent (ALIGNED16-GLOBAL): Reject align16 for a global with only twelve array element bytes.
+# Evidence: the A2 bridge requires at least sixteen array element bytes.
+# Observed: Project array preflight rejects this input after native parsing/verification.
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {alignment = 16 : i64} }' | not %circc translate > %t.ALIGNED16-GLOBAL.stdout 2> %t.ALIGNED16-GLOBAL.stderr
 # RUN: FileCheck %s --check-prefix=ALIGNED16-GLOBAL --input-file=%t.ALIGNED16-GLOBAL.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIGNED16-GLOBAL.stdout
-# ALIGNED16-GLOBAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
-
-# Intent (NONZERO-INIT): Reject nonzero aggregate global initialization.
-# Evidence: CIRAttrs.cpp ConstArrayAttr size verification; checkArrayGlobal admits only type-matching ZeroAttr.
-# Observed: Array preflight rejects this input before array normalization.
-# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i, #cir.int<3> : !i]> : !a }' | not %circc translate > %t.NONZERO-INIT.stdout 2> %t.NONZERO-INIT.stderr
-# RUN: FileCheck %s --check-prefix=NONZERO-INIT --input-file=%t.NONZERO-INIT.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NONZERO-INIT.stdout
-# NONZERO-INIT: error: array global definitions require a matching #cir.zero initializer
-
-# Intent (CONSTARRAY-ZERO): Reject ConstArrayAttr even when every element is zero.
-# Evidence: CIRAttrs.cpp ConstArrayAttr size verification; checkArrayGlobal admits only type-matching ZeroAttr.
-# Observed: Array preflight rejects this input before array normalization.
-# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<0> : !i, #cir.int<0> : !i, #cir.int<0> : !i]> : !a }' | not %circc translate > %t.CONSTARRAY-ZERO.stdout 2> %t.CONSTARRAY-ZERO.stderr
-# RUN: FileCheck %s --check-prefix=CONSTARRAY-ZERO --input-file=%t.CONSTARRAY-ZERO.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CONSTARRAY-ZERO.stdout
-# CONSTARRAY-ZERO: error: array global definitions require a matching #cir.zero initializer
+# ALIGNED16-GLOBAL: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements
 
 # Intent (STRING-INIT): Reject string array initialization with a type-valid 8-bit array.
-# Evidence: Pinned CIR IR/string-trailing-zeros.cir and CodeGenBuiltins/builtin-printf.cpp spell a typed string inside ConstArrayAttr and an outer array attribute type; A1 rejects ConstArrayAttr.
-# Observed: Array preflight rejects this input before array normalization.
+# Evidence: Pinned CIR IR/string-trailing-zeros.cir and CodeGenBuiltins/builtin-printf.cpp spell a typed string inside ConstArrayAttr and an outer array attribute type; A2 accepts only ArrayAttr element lists, excluding StringAttr.
+# Observed: Project array preflight rejects this input after native parsing/verification.
 # RUN: echo 'module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<u, 8> x 3>> : !cir.array<!cir.int<u, 8> x 3> }' | not %circc translate > %t.STRING-INIT.stdout 2> %t.STRING-INIT.stderr
 # RUN: FileCheck %s --check-prefix=STRING-INIT --input-file=%t.STRING-INIT.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STRING-INIT.stdout
-# STRING-INIT: error: array global definitions require a matching #cir.zero initializer
+# STRING-INIT: error: array initializer requires a nonnegative exact zero suffix and a list whose count matches its extent; string lists are unsupported
 
 # Intent (PRIVATE-BACKING): Reject CIR private backing storage independently of initializer restrictions.
 # Evidence: Existing lowerGlobal accepts only external/internal linkage. MLIR private visibility alone is allowed.
@@ -468,12 +452,12 @@
 # ARRAY-LOAD: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
 
 # Intent (ARRAY-COPY): Reject direct array copying between two checked native array objects.
-# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
-# Observed: Array preflight rejects this input before array normalization.
+# Evidence: preflightArrayInitializationCopy requires one initialization copy from an immutable synthetic backing global into a mutable init alloca.
+# Observed: Initializer-copy preflight rejects ordinary local-to-local array copies.
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %destination = cir.alloca "other" align(4) : !ap cir.copy %array to %destination : !ap cir.return } }' | not %circc translate > %t.ARRAY-COPY.stdout 2> %t.ARRAY-COPY.stderr
 # RUN: FileCheck %s --check-prefix=ARRAY-COPY --input-file=%t.ARRAY-COPY.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-COPY.stdout
-# ARRAY-COPY: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+# ARRAY-COPY: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global
 
 # Intent (ESCAPE-TRUTH): Reject observing the storage token as an escaping array address.
 # Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.

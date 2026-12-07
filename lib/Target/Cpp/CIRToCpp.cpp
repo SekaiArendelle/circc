@@ -502,9 +502,10 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
     return global.emitError(
         "global constructors and destructors are not yet supported");
   uint64_t alignment = naturalAlignment(global.getSymType());
-  if (auto array = mlir::dyn_cast<cir::ArrayType>(global.getSymType()))
-    alignment = naturalAlignment(array.getElementType());
-  if (global.getAlignment() &&
+  // Arrays have a separate, explicitly represented align16 storage bridge.
+  // Scalar/pointer/source-record admission retains its existing alignment rule.
+  if (!mlir::isa<cir::ArrayType>(global.getSymType()) &&
+      global.getAlignment() &&
       (alignment == 0 || *global.getAlignment() > alignment))
     return global.emitError("over-aligned globals are not representable by "
                             "the current EmitC lowering");
@@ -542,6 +543,10 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
       return mlir::failure();
     state.addAttribute("initial_value", *converted);
   }
+  if (mlir::isa<cir::ArrayType>(global.getSymType()) &&
+      mlir::failed(circc::detail::lowerArrayGlobalAlignment(global, builder,
+                                                            languageOptions)))
+    return mlir::failure();
   builder.create(state);
   return mlir::success();
 }
@@ -846,7 +851,9 @@ lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
     }
   builder.setInsertionPointToEnd(targetModule->getBody());
   if (mlir::failed(
-          circc::detail::lowerRecordDeclarations(sourceModule, builder)))
+          circc::detail::lowerRecordDeclarations(sourceModule, builder)) ||
+      mlir::failed(circc::detail::lowerArrayStorageDeclarations(
+          sourceModule, builder, languageOptions)))
     return mlir::failure();
 
   // Emit global declarations before functions that may reference them.

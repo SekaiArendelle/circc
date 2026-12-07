@@ -1,0 +1,716 @@
+# Reject unsupported array initializers, copies, storage, and remaining uses.
+# Preserve native attribute/operation verifier precedence and specific diagnostics.
+# Failed translations have empty stdout. Huge admissions are translation-only.
+# EMPTY-NOT: {{.}}
+
+# Intent (ELEMENT-WIDTH): Reject a typed s8 literal in an s32 array even though count and zero suffix are correct.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !cir.int<s, 8>], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-WIDTH.stdout 2> %t.ELEMENT-WIDTH.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-WIDTH --input-file=%t.ELEMENT-WIDTH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-WIDTH.stdout
+# ELEMENT-WIDTH: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-SIGNEDNESS): Reject u32 attributes in an s32 array; equal bit width is insufficient.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !u], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-SIGNEDNESS.stdout 2> %t.ELEMENT-SIGNEDNESS.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-SIGNEDNESS --input-file=%t.ELEMENT-SIGNEDNESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-SIGNEDNESS.stdout
+# ELEMENT-SIGNEDNESS: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-BUILTIN-INT): Reject builtin MLIR IntegerAttr instead of cir::IntAttr.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[1 : i32], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-BUILTIN-INT.stdout 2> %t.ELEMENT-BUILTIN-INT.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-BUILTIN-INT --input-file=%t.ELEMENT-BUILTIN-INT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-BUILTIN-INT.stdout
+# ELEMENT-BUILTIN-INT: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-BOOL-IN-INT): Reject cir::BoolAttr used as an integer array element.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL, P-BOOL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.bool<true> : !cir.bool], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-BOOL-IN-INT.stdout 2> %t.ELEMENT-BOOL-IN-INT.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-BOOL-IN-INT --input-file=%t.ELEMENT-BOOL-IN-INT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-BOOL-IN-INT.stdout
+# ELEMENT-BOOL-IN-INT: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-BUILTIN-BOOL): Reject builtin BoolAttr in a CIR bool array.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[true], trailing_zeros> : !cir.array<!cir.bool x 16> {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-BUILTIN-BOOL.stdout 2> %t.ELEMENT-BUILTIN-BOOL.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-BUILTIN-BOOL --input-file=%t.ELEMENT-BUILTIN-BOOL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-BUILTIN-BOOL.stdout
+# ELEMENT-BUILTIN-BOOL: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-FLOAT-TYPE): Reject f64 FPAttr in an f32 array.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL, P-FP.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.fp<1.000000e+00> : !cir.double], trailing_zeros> : !cir.array<!cir.float x 4> {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-FLOAT-TYPE.stdout 2> %t.ELEMENT-FLOAT-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-FLOAT-TYPE --input-file=%t.ELEMENT-FLOAT-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-FLOAT-TYPE.stdout
+# ELEMENT-FLOAT-TYPE: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (ELEMENT-ZERO-ATTR): Reject aggregate ZeroAttr masquerading as a scalar list element.
+# Source proof: P-ATTRS, P-GLOBAL-VERIFY, A1-GLOBAL.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.zero : !i], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.ELEMENT-ZERO-ATTR.stdout 2> %t.ELEMENT-ZERO-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-ZERO-ATTR --input-file=%t.ELEMENT-ZERO-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-ZERO-ATTR.stdout
+# ELEMENT-ZERO-ATTR: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (COUNT-SHORT): Reject a short explicit list WITHOUT trailing_zeros.
+# Source proof: P-ATTRS.
+# Observed: Native ConstArrayAttr attribute verification during checked parsing; project preflight is not reached.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i]> : !a {alignment = 16 : i64} }' | not %circc translate > %t.COUNT-SHORT.stdout 2> %t.COUNT-SHORT.stderr
+# RUN: FileCheck %s --check-prefix=COUNT-SHORT --input-file=%t.COUNT-SHORT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COUNT-SHORT.stdout
+# COUNT-SHORT: error: constant array size should match type size{{$}}
+
+# Intent (COUNT-LONG): Reject five explicit elements for a four-element array.
+# Source proof: P-ATTRS.
+# Observed: Native ConstArrayAttr attribute verification during checked parsing; project preflight is not reached.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i, #cir.int<3> : !i, #cir.int<4> : !i, #cir.int<5> : !i]> : !a {alignment = 16 : i64} }' | not %circc translate > %t.COUNT-LONG.stdout 2> %t.COUNT-LONG.stderr
+# RUN: FileCheck %s --check-prefix=COUNT-LONG --input-file=%t.COUNT-LONG.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COUNT-LONG.stdout
+# COUNT-LONG: error: constant array has 5 values but array type has size 4{{$}}
+
+# Intent (SUFFIX-SIGNED-RANGE): Reject a textual implicit zero count of INT_MAX+1; do not treat an unsigned-to-int narrowing as a valid suffix.
+# Source proof: P-ATTRS.
+# Observed: Native ConstArrayAttr attribute verification during checked parsing; project preflight is not reached.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !cir.int<u, 8>], trailing_zeros> : !cir.array<!cir.int<u, 8> x 2147483649> {alignment = 1 : i64} }' | not %circc translate > %t.SUFFIX-SIGNED-RANGE.stdout 2> %t.SUFFIX-SIGNED-RANGE.stderr
+# RUN: FileCheck %s --check-prefix=SUFFIX-SIGNED-RANGE --input-file=%t.SUFFIX-SIGNED-RANGE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SUFFIX-SIGNED-RANGE.stdout
+# SUFFIX-SIGNED-RANGE: error: constant array size should match type size{{$}}
+
+# Intent (STRING): Reject the StringAttr-backed ConstArray form, even for primitive s8 elements.
+# Source proof: P-ATTRS, P-STRINGS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<s, 8> x 3>, trailing_zeros> : !cir.array<!cir.int<s, 8> x 4> {alignment = 1 : i64} }' | not %circc translate > %t.STRING.stdout 2> %t.STRING.stderr
+# RUN: FileCheck %s --check-prefix=STRING --input-file=%t.STRING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STRING.stdout
+# STRING: error: array initializer requires a nonnegative exact zero suffix and a list whose count matches its extent; string lists are unsupported{{$}}
+
+# Intent (NESTED): Reject a fully typed nested constant list/multidimensional storage.
+# Source proof: P-ARRAY-TEST, A1-TYPE.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.const_array<[#cir.int<1> : !i]> : !cir.array<!i x 1>]> : !cir.array<!cir.array<!i x 1> x 1> {alignment = 4 : i64} }' | not %circc translate > %t.NESTED.stdout 2> %t.NESTED.stderr
+# RUN: FileCheck %s --check-prefix=NESTED --input-file=%t.NESTED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED.stdout
+# NESTED: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (POINTER-ELEMENT): Reject a pointer-element constant list even if every value is null.
+# Source proof: A1-TYPE, P-ATTRS.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.ptr<null> : !ep]> : !cir.array<!ep x 1> {alignment = 8 : i64} }' | not %circc translate > %t.POINTER-ELEMENT.stdout 2> %t.POINTER-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=POINTER-ELEMENT --input-file=%t.POINTER-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTER-ELEMENT.stdout
+# POINTER-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (RECORD-ELEMENT): Reject a record-element array initializer.
+# Source proof: A1-TYPE, P-GLOBAL-VERIFY.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.zero : !cir.struct<"Cell" {!i}>]> : !cir.array<!cir.struct<"Cell" {!i}> x 1> {alignment = 4 : i64} }' | not %circc translate > %t.RECORD-ELEMENT.stdout 2> %t.RECORD-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-ELEMENT --input-file=%t.RECORD-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-ELEMENT.stdout
+# RECORD-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (RELOCATION): Reject a relocation/global-view attribute inside an otherwise primitive s32 array list.
+# Source proof: P-ATTRS, P-GLOBAL-VIEW, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @target = #cir.int<1> : !i cir.global external @bad = #cir.const_array<[#cir.global_view<@target> : !ep], trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.RELOCATION.stdout 2> %t.RELOCATION.stderr
+# RUN: FileCheck %s --check-prefix=RELOCATION --input-file=%t.RELOCATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RELOCATION.stdout
+# RELOCATION: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (F32-INF): Reject a non-finite FPAttr initializer with an exact matching primitive float type.
+# Source proof: P-FP, P-HEX-FLOAT, A1-LITERALS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.fp<0x7F800000> : !cir.float], trailing_zeros> : !cir.array<!cir.float x 4> {alignment = 16 : i64} }' | not %circc translate > %t.F32-INF.stdout 2> %t.F32-INF.stderr
+# RUN: FileCheck %s --check-prefix=F32-INF --input-file=%t.F32-INF.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F32-INF.stdout
+# F32-INF: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (F32-NAN): Reject a non-finite FPAttr initializer with an exact matching primitive float type.
+# Source proof: P-FP, P-HEX-FLOAT, A1-LITERALS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.fp<0x7FC00000> : !cir.float], trailing_zeros> : !cir.array<!cir.float x 4> {alignment = 16 : i64} }' | not %circc translate > %t.F32-NAN.stdout 2> %t.F32-NAN.stderr
+# RUN: FileCheck %s --check-prefix=F32-NAN --input-file=%t.F32-NAN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F32-NAN.stdout
+# F32-NAN: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (F64-INF): Reject a non-finite FPAttr initializer with an exact matching primitive float type.
+# Source proof: P-FP, P-HEX-FLOAT, A1-LITERALS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.fp<0x7FF0000000000000> : !cir.double], trailing_zeros> : !cir.array<!cir.double x 2> {alignment = 16 : i64} }' | not %circc translate > %t.F64-INF.stdout 2> %t.F64-INF.stderr
+# RUN: FileCheck %s --check-prefix=F64-INF --input-file=%t.F64-INF.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F64-INF.stdout
+# F64-INF: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (F64-NAN): Reject a non-finite FPAttr initializer with an exact matching primitive float type.
+# Source proof: P-FP, P-HEX-FLOAT, A1-LITERALS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.fp<0x7FF8000000000000> : !cir.double], trailing_zeros> : !cir.array<!cir.double x 2> {alignment = 16 : i64} }' | not %circc translate > %t.F64-NAN.stdout 2> %t.F64-NAN.stderr
+# RUN: FileCheck %s --check-prefix=F64-NAN --input-file=%t.F64-NAN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F64-NAN.stdout
+# F64-NAN: error: array initializer elements must be exactly typed CIR integers, booleans, or finite f32/f64 values{{$}}
+
+# Intent (BACK-MUTABLE): Reject copying from a mutable private backing definition.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-MUTABLE.stdout 2> %t.BACK-MUTABLE.stderr
+# RUN: FileCheck %s --check-prefix=BACK-MUTABLE --input-file=%t.BACK-MUTABLE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-MUTABLE.stdout
+# BACK-MUTABLE: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-INTERNAL): Reject an internal-linkage constant as initializer-copy backing.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant internal @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-INTERNAL.stdout 2> %t.BACK-INTERNAL.stderr
+# RUN: FileCheck %s --check-prefix=BACK-INTERNAL --input-file=%t.BACK-INTERNAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-INTERNAL.stdout
+# BACK-INTERNAL: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-EXTERNAL): Reject an external-linkage constant as initializer-copy backing.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant external @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-EXTERNAL.stdout 2> %t.BACK-EXTERNAL.stderr
+# RUN: FileCheck %s --check-prefix=BACK-EXTERNAL --input-file=%t.BACK-EXTERNAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-EXTERNAL.stdout
+# BACK-EXTERNAL: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-PUBLIC-VIS): Reject cir_private backing lacking private MLIR symbol visibility.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-PUBLIC-VIS.stdout 2> %t.BACK-PUBLIC-VIS.stderr
+# RUN: FileCheck %s --check-prefix=BACK-PUBLIC-VIS --input-file=%t.BACK-PUBLIC-VIS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-PUBLIC-VIS.stdout
+# BACK-PUBLIC-VIS: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-DECLARATION): Reject a backing declaration with no literal initializer.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant external @__const.f.cells : !a cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-DECLARATION.stdout 2> %t.BACK-DECLARATION.stderr
+# RUN: FileCheck %s --check-prefix=BACK-DECLARATION --input-file=%t.BACK-DECLARATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-DECLARATION.stdout
+# BACK-DECLARATION: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-ESCAPE): Reject an initializer backing also decayed and passed to a scalar-address helper.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN, P-SYMBOLS.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func private @escape(!ep) cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %bb = cir.get_global @__const.f.cells : !ap %ee = cir.cast array_to_ptrdecay %bb : !ap -> !ep cir.call @escape(%ee) : (!ep) -> () cir.return } }' | not %circc translate > %t.BACK-ESCAPE.stdout 2> %t.BACK-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=BACK-ESCAPE --input-file=%t.BACK-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-ESCAPE.stdout
+# BACK-ESCAPE: error: every array backing symbol use must be a consumed initializer address{{$}}
+
+# Intent (BACK-UNUSED-ADDRESS): Reject an additional get_global whose result is unused instead of silently deleting the symbol.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN, P-SYMBOLS.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %bb = cir.get_global @__const.f.cells : !ap  cir.return } }' | not %circc translate > %t.BACK-UNUSED-ADDRESS.stdout 2> %t.BACK-UNUSED-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=BACK-UNUSED-ADDRESS --input-file=%t.BACK-UNUSED-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-UNUSED-ADDRESS.stdout
+# BACK-UNUSED-ADDRESS: error: every array backing symbol use must be a consumed initializer address{{$}}
+
+# Intent (BACK-GLOBAL-VIEW): Reject backing referenced by a scalar pointer global initializer.
+# Source proof: P-SYMBOLS, P-GLOBAL-VIEW, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.global external @hidden = #cir.global_view<@__const.f.cells, [0 : i32]> : !ep cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.BACK-GLOBAL-VIEW.stdout 2> %t.BACK-GLOBAL-VIEW.stderr
+# RUN: FileCheck %s --check-prefix=BACK-GLOBAL-VIEW --input-file=%t.BACK-GLOBAL-VIEW.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-GLOBAL-VIEW.stdout
+# BACK-GLOBAL-VIEW: error: every array backing symbol use must be a consumed initializer address{{$}}
+
+# Intent (BACK-MODULE-ATTR): Reject backing referenced only by a module-owned symbol-reference attribute in addition to its normal copy use.
+# Source proof: P-SYMBOLS, A1-OBJECT-SYMBOLS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.ainit_hidden = @__const.f.cells} { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-MODULE-ATTR.stdout 2> %t.BACK-MODULE-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=BACK-MODULE-ATTR --input-file=%t.BACK-MODULE-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-MODULE-ATTR.stdout
+# BACK-MODULE-ATTR: error: array backing symbols cannot be referenced by module metadata{{$}}
+
+# Intent (BACK-HIDDEN-NESTED-ATTR): Reject a backing symbol hidden in a nested dictionary/array on a scalar ConstantOp.
+# Source proof: P-SYMBOLS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %vv = cir.const #cir.int<0> : !i {cir.ainit_hidden = {chain = [@__const.f.cells]}}  cir.return } }' | not %circc translate > %t.BACK-HIDDEN-NESTED-ATTR.stdout 2> %t.BACK-HIDDEN-NESTED-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=BACK-HIDDEN-NESTED-ATTR --input-file=%t.BACK-HIDDEN-NESTED-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-HIDDEN-NESTED-ATTR.stdout
+# BACK-HIDDEN-NESTED-ATTR: error: every array backing symbol use must be a consumed initializer address{{$}}
+
+# Intent (BACK-NESTED-SYMTAB): Refuse erasure when a nested symbol-table scope carries a hidden backing reference.
+# Source proof: P-SYMBOLS, A1-OBJECT-SYMBOLS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} module @nested attributes {cir.ainit_hidden = @__const.f.cells} {} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.BACK-NESTED-SYMTAB.stdout 2> %t.BACK-NESTED-SYMTAB.stderr
+# RUN: FileCheck %s --check-prefix=BACK-NESTED-SYMTAB --input-file=%t.BACK-NESTED-SYMTAB.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-NESTED-SYMTAB.stdout
+# BACK-NESTED-SYMTAB: error: nested symbol tables are unsupported during array initializer preflight{{$}}
+
+# Intent (COPY-UNKNOWN-SYMREF-ATTR): Reject an extra symbol-reference attr on an otherwise exact initializer copy.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN, P-SYMBOLS.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa {cir.ainit_metadata = @not_defined} : !ap  cir.return } }' | not %circc translate > %t.COPY-UNKNOWN-SYMREF-ATTR.stdout 2> %t.COPY-UNKNOWN-SYMREF-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=COPY-UNKNOWN-SYMREF-ATTR --input-file=%t.COPY-UNKNOWN-SYMREF-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-UNKNOWN-SYMREF-ATTR.stdout
+# COPY-UNKNOWN-SYMREF-ATTR: error: array initializer copies do not support flags or metadata{{$}}
+
+# Intent (COPY-PRIOR-USE): Reject initializer copy after an earlier destination element store.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap %ii = cir.const #cir.int<0> : !n %ee = cir.get_element %aa[%ii : !n] : !ap -> !ep %vv = cir.const #cir.int<9> : !i cir.store %vv, %ee : !i, !ep cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-PRIOR-USE.stdout 2> %t.COPY-PRIOR-USE.stderr
+# RUN: FileCheck %s --check-prefix=COPY-PRIOR-USE --input-file=%t.COPY-PRIOR-USE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-PRIOR-USE.stdout
+# COPY-PRIOR-USE: error: array initialization must dominate every destination address use{{$}}
+
+# Intent (COPY-PRIOR-ADDRESS): Reject even an earlier unused checked decay of the destination.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap %ee = cir.cast array_to_ptrdecay %aa : !ap -> !ep cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-PRIOR-ADDRESS.stdout 2> %t.COPY-PRIOR-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=COPY-PRIOR-ADDRESS --input-file=%t.COPY-PRIOR-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-PRIOR-ADDRESS.stdout
+# COPY-PRIOR-ADDRESS: error: array initialization must dominate every destination address use{{$}}
+
+# Intent (COPY-MULTIPLE): Reject two syntactic initialization copies to the same destination.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-MULTIPLE.stdout 2> %t.COPY-MULTIPLE.stderr
+# RUN: FileCheck %s --check-prefix=COPY-MULTIPLE --input-file=%t.COPY-MULTIPLE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-MULTIPLE.stdout
+# COPY-MULTIPLE: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (COPY-NONDOMINATING): Reject a copy that occurs in only one branch before a join uses the destination.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN, A1-PREPARE.
+# Observed: Project direct-initialization shape guard rejects the cross-block copy; native SSA verification succeeds.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f(%cc: !cir.bool) { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.brcond %cc ^yes, ^no ^yes: cir.copy %gg to %aa : !ap cir.br ^join ^no: cir.br ^join ^join: %ii = cir.const #cir.int<0> : !n %ee = cir.get_element %aa[%ii : !n] : !ap -> !ep %vv = cir.load %ee : !ep, !i cir.return } }' | not %circc translate > %t.COPY-NONDOMINATING.stdout 2> %t.COPY-NONDOMINATING.stderr
+# RUN: FileCheck %s --check-prefix=COPY-NONDOMINATING --input-file=%t.COPY-NONDOMINATING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-NONDOMINATING.stdout
+# COPY-NONDOMINATING: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# Intent (COPY-VOLATILE): Reject volatile initialization copy.
+# Source proof: P-COPY, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa volatile : !ap  cir.return } }' | not %circc translate > %t.COPY-VOLATILE.stdout 2> %t.COPY-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=COPY-VOLATILE --input-file=%t.COPY-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-VOLATILE.stdout
+# COPY-VOLATILE: error: array initializer copies do not support flags or metadata{{$}}
+
+# Intent (COPY-TAIL-PADDING): Reject array copy with skip_tail_padding.
+# Source proof: P-COPY, P-COPY-VERIFY.
+# Observed: Native CopyOp operation verification; project preflight is not reached.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa skip_tail_padding : !ap  cir.return } }' | not %circc translate > %t.COPY-TAIL-PADDING.stdout 2> %t.COPY-TAIL-PADDING.stderr
+# RUN: FileCheck %s --check-prefix=COPY-TAIL-PADDING --input-file=%t.COPY-TAIL-PADDING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-TAIL-PADDING.stdout
+# COPY-TAIL-PADDING: error: skip_tail_padding is only valid for record pointee types{{$}}
+
+# Intent (COPY-METADATA): Reject unsupported metadata on initializer copy.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa {cir.ainit_metadata = "keep"} : !ap  cir.return } }' | not %circc translate > %t.COPY-METADATA.stdout 2> %t.COPY-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=COPY-METADATA --input-file=%t.COPY-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-METADATA.stdout
+# COPY-METADATA: error: array initializer copies do not support flags or metadata{{$}}
+
+# Intent (COPY-SRC-UNPROVEN-ALIGN): Reject source align16 promise when backing only has proven natural align4.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 4 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg align(16) to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-SRC-UNPROVEN-ALIGN.stdout 2> %t.COPY-SRC-UNPROVEN-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=COPY-SRC-UNPROVEN-ALIGN --input-file=%t.COPY-SRC-UNPROVEN-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-SRC-UNPROVEN-ALIGN.stdout
+# COPY-SRC-UNPROVEN-ALIGN: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-DST-UNPROVEN-ALIGN): Reject destination align16 promise on natural align4 local array storage.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(4) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa align(16) : !ap  cir.return } }' | not %circc translate > %t.COPY-DST-UNPROVEN-ALIGN.stdout 2> %t.COPY-DST-UNPROVEN-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=COPY-DST-UNPROVEN-ALIGN --input-file=%t.COPY-DST-UNPROVEN-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-DST-UNPROVEN-ALIGN.stdout
+# COPY-DST-UNPROVEN-ALIGN: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-ALIGN32): Reject align32 promise even when both array objects legitimately request align16.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg align(32) to %aa align(32) : !ap  cir.return } }' | not %circc translate > %t.COPY-ALIGN32.stdout 2> %t.COPY-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=COPY-ALIGN32 --input-file=%t.COPY-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-ALIGN32.stdout
+# COPY-ALIGN32: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-ZERO-ALIGN): Reject zero copy alignment.
+# Source proof: P-COPY, P-COPY-VERIFY, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg align(0) to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-ZERO-ALIGN.stdout 2> %t.COPY-ZERO-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=COPY-ZERO-ALIGN --input-file=%t.COPY-ZERO-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-ZERO-ALIGN.stdout
+# COPY-ZERO-ALIGN: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-NONPOWER-ALIGN): Reject non-power-of-two copy alignment.
+# Source proof: P-COPY, P-COPY-VERIFY, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg align(3) to %aa : !ap  cir.return } }' | not %circc translate > %t.COPY-NONPOWER-ALIGN.stdout 2> %t.COPY-NONPOWER-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=COPY-NONPOWER-ALIGN --input-file=%t.COPY-NONPOWER-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-NONPOWER-ALIGN.stdout
+# COPY-NONPOWER-ALIGN: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-GENERAL-ARRAY): Reject ordinary copying between two mutable array allocas.
+# Source proof: P-COPY, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %aa = cir.alloca "left" align(16) : !ap %bb = cir.alloca "right" align(16) : !ap cir.copy %aa to %bb : !ap cir.return } }' | not %circc translate > %t.COPY-GENERAL-ARRAY.stdout 2> %t.COPY-GENERAL-ARRAY.stderr
+# RUN: FileCheck %s --check-prefix=COPY-GENERAL-ARRAY --input-file=%t.COPY-GENERAL-ARRAY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-GENERAL-ARRAY.stdout
+# COPY-GENERAL-ARRAY: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# Intent (COPY-TO-GLOBAL): Reject copying a private list into ordinary global storage.
+# Source proof: P-COPY, P-LOCAL-INIT, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.global external @dest = #cir.zero : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.get_global @dest : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.COPY-TO-GLOBAL.stdout 2> %t.COPY-TO-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=COPY-TO-GLOBAL --input-file=%t.COPY-TO-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-TO-GLOBAL.stdout
+# COPY-TO-GLOBAL: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# Intent (CONST-LOCAL): Keep initialized const array allocas unsupported.
+# Source proof: P-ALLOCA, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init const : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.CONST-LOCAL.stdout 2> %t.CONST-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=CONST-LOCAL --input-file=%t.CONST-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CONST-LOCAL.stdout
+# CONST-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported{{$}}
+
+# Intent (DYNAMIC-LOCAL): Keep dynamic array storage unsupported despite a fixed pointee type and literal backing.
+# Source proof: P-ALLOCA, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f(%nn: !cir.int<u, 64>) { %aa = cir.alloca "cells" align(16) init size(%nn) : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.DYNAMIC-LOCAL.stdout 2> %t.DYNAMIC-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=DYNAMIC-LOCAL --input-file=%t.DYNAMIC-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DYNAMIC-LOCAL.stdout
+# DYNAMIC-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported{{$}}
+
+# Intent (ALLOCA-METADATA): Reject extra alloca metadata in an otherwise exact initializer pattern.
+# Source proof: P-ALLOCA, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap {cir.ainit_metadata = "keep"} %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.ALLOCA-METADATA.stdout 2> %t.ALLOCA-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=ALLOCA-METADATA --input-file=%t.ALLOCA-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALLOCA-METADATA.stdout
+# ALLOCA-METADATA: error: unsupported array alloca attributes{{$}}
+
+# Intent (BACK-METADATA): Reject backing global section metadata instead of erasing it during normalization.
+# Source proof: P-GLOBAL, A1-GLOBAL, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64, section = "keep"} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-METADATA.stdout 2> %t.BACK-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=BACK-METADATA --input-file=%t.BACK-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-METADATA.stdout
+# BACK-METADATA: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (BACK-UNKNOWN-ATTR): Reject unknown backing attributes.
+# Source proof: P-GLOBAL, A1-GLOBAL, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64, cir.ainit_metadata = true} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.BACK-UNKNOWN-ATTR.stdout 2> %t.BACK-UNKNOWN-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=BACK-UNKNOWN-ATTR --input-file=%t.BACK-UNKNOWN-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACK-UNKNOWN-ATTR.stdout
+# BACK-UNKNOWN-ATTR: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (LOCAL-SMALL-ALIGN16): Reject enhanced align16 on a 12-byte local array.
+# Source proof: A1-ALIGN, P-X86-ALIGN, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %aa = cir.alloca "small" align(16) : !cir.ptr<!cir.array<!i x 3>> cir.return } }' | not %circc translate > %t.LOCAL-SMALL-ALIGN16.stdout 2> %t.LOCAL-SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=LOCAL-SMALL-ALIGN16 --input-file=%t.LOCAL-SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOCAL-SMALL-ALIGN16.stdout
+# LOCAL-SMALL-ALIGN16: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (GLOBAL-SMALL-ALIGN16): Reject enhanced align16 on a 12-byte global array.
+# Source proof: A1-ALIGN, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i], trailing_zeros> : !cir.array<!i x 3> {alignment = 16 : i64} }' | not %circc translate > %t.GLOBAL-SMALL-ALIGN16.stdout 2> %t.GLOBAL-SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=GLOBAL-SMALL-ALIGN16 --input-file=%t.GLOBAL-SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GLOBAL-SMALL-ALIGN16.stdout
+# GLOBAL-SMALL-ALIGN16: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (LOCAL-ALIGN32): Reject local align32 on otherwise admitted 16-byte storage.
+# Source proof: A1-ALIGN, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(32) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap  cir.return } }' | not %circc translate > %t.LOCAL-ALIGN32.stdout 2> %t.LOCAL-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=LOCAL-ALIGN32 --input-file=%t.LOCAL-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOCAL-ALIGN32.stdout
+# LOCAL-ALIGN32: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (GLOBAL-ALIGN32): Reject global align32 on otherwise admitted initialized storage.
+# Source proof: A1-ALIGN, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i], trailing_zeros> : !a {alignment = 32 : i64} }' | not %circc translate > %t.GLOBAL-ALIGN32.stdout 2> %t.GLOBAL-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=GLOBAL-ALIGN32 --input-file=%t.GLOBAL-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GLOBAL-ALIGN32.stdout
+# GLOBAL-ALIGN32: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (SIZE-OVERFLOW): Reject 4-byte-element extent whose byte product is INT64_MAX+1.
+# Source proof: A1-TYPE, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @bad : !cir.array<!i x 2305843009213693952> }' | not %circc translate > %t.SIZE-OVERFLOW.stdout 2> %t.SIZE-OVERFLOW.stderr
+# RUN: FileCheck %s --check-prefix=SIZE-OVERFLOW --input-file=%t.SIZE-OVERFLOW.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIZE-OVERFLOW.stdout
+# SIZE-OVERFLOW: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (EXTENT-OVERFLOW): Reject byte-element extent INT64_MAX+1 before signed cast.
+# Source proof: A1-TYPE.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @bad : !cir.array<!cir.int<u, 8> x 9223372036854775808> }' | not %circc translate > %t.EXTENT-OVERFLOW.stdout 2> %t.EXTENT-OVERFLOW.stderr
+# RUN: FileCheck %s --check-prefix=EXTENT-OVERFLOW --input-file=%t.EXTENT-OVERFLOW.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTENT-OVERFLOW.stdout
+# EXTENT-OVERFLOW: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (COPY-UINT32-PLUS1): Reject initializer-copy size UINT32_MAX+1 while retaining storage-only A1 admission.
+# Source proof: P-COPY, A1-TYPE, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!a = !cir.array<!cir.int<u, 8> x 4294967296> !ap = !cir.ptr<!a> module { cir.global "private" constant cir_private @__const.f.cells = #cir.zero : !a {alignment = 1 : i64} cir.func @f() { %aa = cir.alloca "huge" align(1) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.COPY-UINT32-PLUS1.stdout 2> %t.COPY-UINT32-PLUS1.stderr
+# RUN: FileCheck %s --check-prefix=COPY-UINT32-PLUS1 --input-file=%t.COPY-UINT32-PLUS1.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-UINT32-PLUS1.stdout
+# COPY-UINT32-PLUS1: error: array initializer copies require a byte size representable by uint32_t and unsigned{{$}}
+
+# Intent (COPY-S32-UINT32-PLUS1): Reject s32 initializer-copy size 4*1073741824 = UINT32_MAX+1.
+# Source proof: P-COPY, A1-TYPE, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1073741824> !ap = !cir.ptr<!a> module { cir.global "private" constant cir_private @__const.f.cells = #cir.zero : !a {alignment = 4 : i64} cir.func @f() { %aa = cir.alloca "huge" align(4) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.COPY-S32-UINT32-PLUS1.stdout 2> %t.COPY-S32-UINT32-PLUS1.stderr
+# RUN: FileCheck %s --check-prefix=COPY-S32-UINT32-PLUS1 --input-file=%t.COPY-S32-UINT32-PLUS1.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-S32-UINT32-PLUS1.stdout
+# COPY-S32-UINT32-PLUS1: error: array initializer copies require a byte size representable by uint32_t and unsigned{{$}}
+
+# Intent (ARRAY-LOAD-AFTER-INIT): Reject an aggregate SSA load even after an accepted initializer copy.
+# Source proof: A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %vv = cir.load %aa : !ap, !a  cir.return } }' | not %circc translate > %t.ARRAY-LOAD-AFTER-INIT.stdout 2> %t.ARRAY-LOAD-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-LOAD-AFTER-INIT --input-file=%t.ARRAY-LOAD-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-LOAD-AFTER-INIT.stdout
+# ARRAY-LOAD-AFTER-INIT: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ARRAY-ESCAPE-AFTER-INIT): Reject observing an array-storage address as bool after initialization.
+# Source proof: A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %rr = cir.cast ptr_to_bool %aa : !ap -> !cir.bool  cir.return } }' | not %circc translate > %t.ARRAY-ESCAPE-AFTER-INIT.stdout 2> %t.ARRAY-ESCAPE-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-ESCAPE-AFTER-INIT --input-file=%t.ARRAY-ESCAPE-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-ESCAPE-AFTER-INIT.stdout
+# ARRAY-ESCAPE-AFTER-INIT: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ARRAY-BITCAST-AFTER-INIT): Reject bypassing checked decay via generic array-address bitcast.
+# Source proof: A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %rr = cir.cast bitcast %aa : !ap -> !ep  cir.return } }' | not %circc translate > %t.ARRAY-BITCAST-AFTER-INIT.stdout 2> %t.ARRAY-BITCAST-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-BITCAST-AFTER-INIT --input-file=%t.ARRAY-BITCAST-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-BITCAST-AFTER-INIT.stdout
+# ARRAY-BITCAST-AFTER-INIT: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ARRAY-BLOCK-ARG): Reject carrying the initialized array address as a block argument.
+# Source proof: A1-USERS, A1-TYPE, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.br ^join(%aa : !ap) ^join(%bb: !ap): cir.return } }' | not %circc translate > %t.ARRAY-BLOCK-ARG.stdout 2> %t.ARRAY-BLOCK-ARG.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-BLOCK-ARG --input-file=%t.ARRAY-BLOCK-ARG.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-BLOCK-ARG.stdout
+# ARRAY-BLOCK-ARG: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ARRAY-SIGNATURE): Reject a function declaration accepting a pointer-to-array even if unused.
+# Source proof: A1-TYPE.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!ap) }' | not %circc translate > %t.ARRAY-SIGNATURE.stdout 2> %t.ARRAY-SIGNATURE.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-SIGNATURE --input-file=%t.ARRAY-SIGNATURE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-SIGNATURE.stdout
+# ARRAY-SIGNATURE: error: array values and pointers to arrays are not supported in function signatures{{$}}
+
+# Intent (ARRAY-SSA-CONSTANT): Reject a standalone array SSA constant instead of consuming arbitrary aggregate values.
+# Source proof: P-GLOBAL-VERIFY, A1-TYPE, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %vv = cir.const #cir.const_array<[#cir.int<1> : !i], trailing_zeros> : !a cir.return } }' | not %circc translate > %t.ARRAY-SSA-CONSTANT.stdout 2> %t.ARRAY-SSA-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-SSA-CONSTANT --input-file=%t.ARRAY-SSA-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-SSA-CONSTANT.stdout
+# ARRAY-SSA-CONSTANT: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# Intent (ARRAY-PTR-STRIDE): Reject arithmetic on array-storage pointers rather than scalar element pointers.
+# Source proof: A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %ii = cir.const #cir.int<1> : !n %rr = cir.ptr_stride %aa, %ii : (!ap, !n) -> !ap  cir.return } }' | not %circc translate > %t.ARRAY-PTR-STRIDE.stdout 2> %t.ARRAY-PTR-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-PTR-STRIDE --input-file=%t.ARRAY-PTR-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-PTR-STRIDE.stdout
+# ARRAY-PTR-STRIDE: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (LIBC-MEMCPY): Keep byte-count libc memcpy outside A2.
+# Source proof: P-MEMOPS, A1-PREPARE, A2-PLAN.
+# Observed: Project supported-operation guard after parsing and array preparation.
+# RUN: echo '!v = !cir.ptr<!cir.void> !u64 = !cir.int<u, 64> !u8 = !cir.int<u, 8> module { cir.func @f(%dst: !v, %base: !v) { %nn = cir.const #cir.int<16> : !u64 cir.libc.memcpy %nn bytes from %base to %dst : !u64, !v -> !v cir.return } }' | not %circc translate > %t.LIBC-MEMCPY.stdout 2> %t.LIBC-MEMCPY.stderr
+# RUN: FileCheck %s --check-prefix=LIBC-MEMCPY --input-file=%t.LIBC-MEMCPY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LIBC-MEMCPY.stdout
+# LIBC-MEMCPY: error: unsupported operation for C++ translation{{$}}
+
+# Intent (LIBC-MEMMOVE): Keep libc memmove outside A2.
+# Source proof: P-MEMOPS, A1-PREPARE, A2-PLAN.
+# Observed: Project supported-operation guard after parsing and array preparation.
+# RUN: echo '!v = !cir.ptr<!cir.void> !u64 = !cir.int<u, 64> !u8 = !cir.int<u, 8> module { cir.func @f(%dst: !v, %base: !v) { %nn = cir.const #cir.int<16> : !u64 cir.libc.memmove %nn bytes from %base to %dst : !v, !u64 cir.return } }' | not %circc translate > %t.LIBC-MEMMOVE.stdout 2> %t.LIBC-MEMMOVE.stderr
+# RUN: FileCheck %s --check-prefix=LIBC-MEMMOVE --input-file=%t.LIBC-MEMMOVE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LIBC-MEMMOVE.stdout
+# LIBC-MEMMOVE: error: unsupported operation for C++ translation{{$}}
+
+# Intent (LIBC-MEMSET-AFTER-INIT): Keep libc memset unsupported even on a decayed array after a valid initializer pattern.
+# Source proof: P-MEMOPS, A1-PREPARE, A2-PLAN.
+# Observed: Project supported-operation guard after parsing and array preparation.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap %ee = cir.cast array_to_ptrdecay %aa : !ap -> !ep %dd = cir.cast bitcast %ee : !ep -> !cir.ptr<!cir.void> %nn = cir.const #cir.int<16> : !cir.int<u, 64> %vv = cir.const #cir.int<0> : !cir.int<u, 8> cir.libc.memset %nn bytes at %dd to %vv : !cir.ptr<!cir.void>, !cir.int<u, 8>, !cir.int<u, 64>  cir.return } }' | not %circc translate > %t.LIBC-MEMSET-AFTER-INIT.stdout 2> %t.LIBC-MEMSET-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=LIBC-MEMSET-AFTER-INIT --input-file=%t.LIBC-MEMSET-AFTER-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LIBC-MEMSET-AFTER-INIT.stdout
+# LIBC-MEMSET-AFTER-INIT: error: unsupported operation for C++ translation{{$}}
+
+# Intent (LIFETIME-START): Keep cir.lifetime.start outside the initializer exception.
+# Source proof: P-LIFETIME, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.lifetime.start %aa : !ap  cir.return } }' | not %circc translate > %t.LIFETIME-START.stdout 2> %t.LIFETIME-START.stderr
+# RUN: FileCheck %s --check-prefix=LIFETIME-START --input-file=%t.LIFETIME-START.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LIFETIME-START.stdout
+# LIFETIME-START: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (LIFETIME-END): Keep cir.lifetime.end outside the initializer exception.
+# Source proof: P-LIFETIME, A1-USERS, A2-PLAN.
+# Observed: Project array preflight guard after native parsing/verification.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.f.cells = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i], trailing_zeros> : !a {alignment = 16 : i64} cir.func @f() { %aa = cir.alloca "cells" align(16) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.lifetime.end %aa : !ap  cir.return } }' | not %circc translate > %t.LIFETIME-END.stdout 2> %t.LIFETIME-END.stderr
+# RUN: FileCheck %s --check-prefix=LIFETIME-END --input-file=%t.LIFETIME-END.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LIFETIME-END.stdout
+# LIFETIME-END: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ADMIT-COPY-UINT32): Exactly UINT32_MAX bytes is inside the initializer-copy byte bound.
+# Source proof: P-COPY, A2-PLAN.
+# Observed: exit 0; translation only. Never compile, link, allocate, or run this output.
+# RUN: echo '!a = !cir.array<!cir.int<u, 8> x 4294967295> !ap = !cir.ptr<!a> module { cir.global "private" constant cir_private @__const.f.cells = #cir.zero : !a {alignment = 1 : i64} cir.func @boundary() { %aa = cir.alloca "huge" align(1) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | %circc translate --language=c++17 --output=%t.ADMIT-COPY-UINT32.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-COPY-UINT32 --match-full-lines --input-file=%t.ADMIT-COPY-UINT32.cpp
+# ADMIT-COPY-UINT32-NOT: {{.}}
+# ADMIT-COPY-UINT32: #include <stdint.h>
+# ADMIT-COPY-UINT32-NEXT: void boundary() {
+# ADMIT-COPY-UINT32-NEXT:   uint8_t v1[4294967295];
+# ADMIT-COPY-UINT32-NEXT:   uint8_t* v2;
+# ADMIT-COPY-UINT32-NEXT:   uint8_t v3;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v4;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t* v5;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v6;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v7;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v8;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v9;
+# ADMIT-COPY-UINT32-NEXT:   bool v10;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v11;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v12;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v13;
+# ADMIT-COPY-UINT32-NEXT:   uint8_t* v14;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v15;
+# ADMIT-COPY-UINT32-NEXT:   uint64_t v16;
+# ADMIT-COPY-UINT32-NEXT:   ;
+# ADMIT-COPY-UINT32-NEXT:   v2 = (uint8_t*) v1;
+# ADMIT-COPY-UINT32-NEXT:   v3 = 0;
+# ADMIT-COPY-UINT32-NEXT:   ;
+# ADMIT-COPY-UINT32-NEXT:   v5 = &v4;
+# ADMIT-COPY-UINT32-NEXT:   v6 = 0;
+# ADMIT-COPY-UINT32-NEXT:   v7 = 4294967295;
+# ADMIT-COPY-UINT32-NEXT:   v8 = 1;
+# ADMIT-COPY-UINT32-NEXT:   v4 = v6;
+# ADMIT-COPY-UINT32-NEXT:   goto label2;
+# ADMIT-COPY-UINT32-NEXT: label2:
+# ADMIT-COPY-UINT32-NEXT:   v9 = v4;
+# ADMIT-COPY-UINT32-NEXT:   v10 = v9 < v7;
+# ADMIT-COPY-UINT32-NEXT:   if (v10) {
+# ADMIT-COPY-UINT32-NEXT:     goto label3;
+# ADMIT-COPY-UINT32-NEXT:   } else {
+# ADMIT-COPY-UINT32-NEXT:     goto label5;
+# ADMIT-COPY-UINT32-NEXT:   }
+# ADMIT-COPY-UINT32-NEXT: label3:
+# ADMIT-COPY-UINT32-NEXT:   v11 = v4;
+# ADMIT-COPY-UINT32-NEXT:   v12 = (uint64_t) v2;
+# ADMIT-COPY-UINT32-NEXT:   v13 = v12 + v11;
+# ADMIT-COPY-UINT32-NEXT:   v14 = (uint8_t*) v13;
+# ADMIT-COPY-UINT32-NEXT:   *v14 = v3;
+# ADMIT-COPY-UINT32-NEXT:   goto label4;
+# ADMIT-COPY-UINT32-NEXT: label4:
+# ADMIT-COPY-UINT32-NEXT:   v15 = v4;
+# ADMIT-COPY-UINT32-NEXT:   v16 = v15 + v8;
+# ADMIT-COPY-UINT32-NEXT:   v4 = v16;
+# ADMIT-COPY-UINT32-NEXT:   goto label2;
+# ADMIT-COPY-UINT32-NEXT: label5:
+# ADMIT-COPY-UINT32-NEXT:   return;
+# ADMIT-COPY-UINT32-NEXT: }
+# ADMIT-COPY-UINT32-NOT: {{.}}
+
+# Intent (ADMIT-COPY-S32): Largest four-byte-element multiple below UINT32_MAX (4294967292 bytes).
+# Source proof: P-COPY, A2-PLAN.
+# Observed: exit 0; translation only. Never compile, link, allocate, or run this output.
+# RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1073741823> !ap = !cir.ptr<!a> module { cir.global "private" constant cir_private @__const.f.cells = #cir.zero : !a {alignment = 4 : i64} cir.func @boundary() { %aa = cir.alloca "huge" align(4) init : !ap %gg = cir.get_global @__const.f.cells : !ap cir.copy %gg to %aa : !ap cir.return } }' | %circc translate --language=c++17 --output=%t.ADMIT-COPY-S32.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-COPY-S32 --match-full-lines --input-file=%t.ADMIT-COPY-S32.cpp
+# ADMIT-COPY-S32-NOT: {{.}}
+# ADMIT-COPY-S32: #include <stdint.h>
+# ADMIT-COPY-S32-NEXT: void boundary() {
+# ADMIT-COPY-S32-NEXT:   int32_t v1[1073741823];
+# ADMIT-COPY-S32-NEXT:   int32_t* v2;
+# ADMIT-COPY-S32-NEXT:   int32_t v3;
+# ADMIT-COPY-S32-NEXT:   uint64_t v4;
+# ADMIT-COPY-S32-NEXT:   uint64_t* v5;
+# ADMIT-COPY-S32-NEXT:   uint64_t v6;
+# ADMIT-COPY-S32-NEXT:   uint64_t v7;
+# ADMIT-COPY-S32-NEXT:   uint64_t v8;
+# ADMIT-COPY-S32-NEXT:   uint64_t v9;
+# ADMIT-COPY-S32-NEXT:   bool v10;
+# ADMIT-COPY-S32-NEXT:   uint64_t v11;
+# ADMIT-COPY-S32-NEXT:   uint64_t v12;
+# ADMIT-COPY-S32-NEXT:   uint64_t v13;
+# ADMIT-COPY-S32-NEXT:   uint64_t v14;
+# ADMIT-COPY-S32-NEXT:   uint64_t v15;
+# ADMIT-COPY-S32-NEXT:   int32_t* v16;
+# ADMIT-COPY-S32-NEXT:   uint64_t v17;
+# ADMIT-COPY-S32-NEXT:   uint64_t v18;
+# ADMIT-COPY-S32-NEXT:   ;
+# ADMIT-COPY-S32-NEXT:   v2 = (int32_t*) v1;
+# ADMIT-COPY-S32-NEXT:   v3 = 0;
+# ADMIT-COPY-S32-NEXT:   ;
+# ADMIT-COPY-S32-NEXT:   v5 = &v4;
+# ADMIT-COPY-S32-NEXT:   v6 = 0;
+# ADMIT-COPY-S32-NEXT:   v7 = 1073741823;
+# ADMIT-COPY-S32-NEXT:   v8 = 1;
+# ADMIT-COPY-S32-NEXT:   v4 = v6;
+# ADMIT-COPY-S32-NEXT:   goto label2;
+# ADMIT-COPY-S32-NEXT: label2:
+# ADMIT-COPY-S32-NEXT:   v9 = v4;
+# ADMIT-COPY-S32-NEXT:   v10 = v9 < v7;
+# ADMIT-COPY-S32-NEXT:   if (v10) {
+# ADMIT-COPY-S32-NEXT:     goto label3;
+# ADMIT-COPY-S32-NEXT:   } else {
+# ADMIT-COPY-S32-NEXT:     goto label5;
+# ADMIT-COPY-S32-NEXT:   }
+# ADMIT-COPY-S32-NEXT: label3:
+# ADMIT-COPY-S32-NEXT:   v11 = v4;
+# ADMIT-COPY-S32-NEXT:   v12 = (uint64_t) v2;
+# ADMIT-COPY-S32-NEXT:   v13 = 4;
+# ADMIT-COPY-S32-NEXT:   v14 = v11 * v13;
+# ADMIT-COPY-S32-NEXT:   v15 = v12 + v14;
+# ADMIT-COPY-S32-NEXT:   v16 = (int32_t*) v15;
+# ADMIT-COPY-S32-NEXT:   *v16 = v3;
+# ADMIT-COPY-S32-NEXT:   goto label4;
+# ADMIT-COPY-S32-NEXT: label4:
+# ADMIT-COPY-S32-NEXT:   v17 = v4;
+# ADMIT-COPY-S32-NEXT:   v18 = v17 + v8;
+# ADMIT-COPY-S32-NEXT:   v4 = v18;
+# ADMIT-COPY-S32-NEXT:   goto label2;
+# ADMIT-COPY-S32-NEXT: label5:
+# ADMIT-COPY-S32-NEXT:   return;
+# ADMIT-COPY-S32-NEXT: }
+# ADMIT-COPY-S32-NOT: {{.}}
+
+# Intent (ADMIT-STORAGE-ABOVE-COPY): Storage-only declaration still admits UINT32_MAX+1 bytes; copy bound must not become storage bound.
+# Source proof: A1-TYPE, A2-PLAN.
+# Observed: exit 0; translation only. Never compile, link, allocate, or run this output.
+# RUN: echo 'module { cir.global "private" external @huge : !cir.array<!cir.int<u, 8> x 4294967296> }' | %circc translate --language=c++17 --output=%t.ADMIT-STORAGE-ABOVE-COPY.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-STORAGE-ABOVE-COPY --match-full-lines --input-file=%t.ADMIT-STORAGE-ABOVE-COPY.cpp
+# ADMIT-STORAGE-ABOVE-COPY-NOT: {{.}}
+# ADMIT-STORAGE-ABOVE-COPY: #include <stdint.h>
+# ADMIT-STORAGE-ABOVE-COPY-NEXT: extern uint8_t huge[4294967296];
+# ADMIT-STORAGE-ABOVE-COPY-NOT: {{.}}
+
+# Intent (ADMIT-STORAGE-I64MAX): A1 exact INT64_MAX byte-element storage boundary remains accepted.
+# Source proof: A1-TYPE.
+# Observed: exit 0; translation only. Never compile, link, allocate, or run this output.
+# RUN: echo 'module { cir.global "private" external @huge : !cir.array<!cir.int<u, 8> x 9223372036854775807> }' | %circc translate --language=c++17 --output=%t.ADMIT-STORAGE-I64MAX.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-STORAGE-I64MAX --match-full-lines --input-file=%t.ADMIT-STORAGE-I64MAX.cpp
+# ADMIT-STORAGE-I64MAX-NOT: {{.}}
+# ADMIT-STORAGE-I64MAX: #include <stdint.h>
+# ADMIT-STORAGE-I64MAX-NEXT: extern uint8_t huge[9223372036854775807];
+# ADMIT-STORAGE-I64MAX-NOT: {{.}}
+
+# Intent (ADMIT-STORAGE-S32): A1 largest s32 storage extent, 2305843009213693951 and bytes 9223372036854775804.
+# Source proof: A1-TYPE.
+# Observed: exit 0; translation only. Never compile, link, allocate, or run this output.
+# RUN: echo 'module { cir.global "private" external @huge : !cir.array<!cir.int<s, 32> x 2305843009213693951> }' | %circc translate --language=c++17 --output=%t.ADMIT-STORAGE-S32.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-STORAGE-S32 --match-full-lines --input-file=%t.ADMIT-STORAGE-S32.cpp
+# ADMIT-STORAGE-S32-NOT: {{.}}
+# ADMIT-STORAGE-S32: #include <stdint.h>
+# ADMIT-STORAGE-S32-NEXT: extern int32_t huge[2305843009213693951];
+# ADMIT-STORAGE-S32-NOT: {{.}}
