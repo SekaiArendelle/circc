@@ -208,15 +208,26 @@ getLValue(mlir::Value address, mlir::Operation *context,
   return expression.getResult();
 }
 
-// targetType must be the converted type of the source constant. Null pointers
-// use an opaque expression, suitable for a global initializer or a literal op.
+// targetType must be the converted type of the source constant. Opaque
+// expressions must work as both global initializers and local literals.
 mlir::FailureOr<mlir::Attribute>
 convertConstantAttribute(mlir::Attribute attribute, mlir::Type targetType,
                          mlir::Operation *context, mlir::OpBuilder &builder,
                          llvm::StringRef description) {
-  if (auto integer = mlir::dyn_cast<cir::IntAttr>(attribute))
+  if (auto integer = mlir::dyn_cast<cir::IntAttr>(attribute)) {
+    // EmitC's unsuffixed decimal tokens cannot represent the positive magnitude
+    // of INT64_MIN or unsigned values above INT64_MAX in strict C/C++.
+    if (integer.getBitWidth() == 64) {
+      if (integer.isSigned() && integer.getValue().isMinSignedValue())
+        return mlir::Attribute(mlir::emitc::OpaqueAttr::get(
+            builder.getContext(), "(-9223372036854775807LL - 1LL)"));
+      if (integer.isUnsigned() && integer.getValue().isNegative())
+        return mlir::Attribute(mlir::emitc::OpaqueAttr::get(
+            builder.getContext(), llvm::utostr(integer.getUInt()) + "ULL"));
+    }
     return mlir::Attribute(
         mlir::IntegerAttr::get(targetType, integer.getValue()));
+  }
   if (auto boolean = mlir::dyn_cast<cir::BoolAttr>(attribute))
     return mlir::Attribute(builder.getBoolAttr(boolean.getValue()));
   if (auto floating = mlir::dyn_cast<cir::FPAttr>(attribute)) {

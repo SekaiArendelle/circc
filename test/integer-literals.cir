@@ -1,0 +1,99 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp17.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp17.cpp
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/integer-literals-check.c -o %t.cpp17.o0.exe
+// RUN: %t.cpp17.o0.exe
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp17.cpp %S/Inputs/integer-literals-check.c -o %t.cpp17.o2.exe
+// RUN: %t.cpp17.o2.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp23.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp23.cpp
+// RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp23.cpp %S/Inputs/integer-literals-check.c -o %t.cpp23.exe
+// RUN: %t.cpp23.exe
+// RUN: %circc translate --input=%s --language=c11 --output=%t.c11.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c11.c
+// RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11.c %S/Inputs/integer-literals-check.c -o %t.c11.exe
+// RUN: %t.c11.exe
+// RUN: %circc translate --input=%s --language=c17 --output=%t.c17.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c17.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c17.c %S/Inputs/integer-literals-check.c -o %t.c17.o0.exe
+// RUN: %t.c17.o0.exe
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.c %S/Inputs/integer-literals-check.c -o %t.c17.o2.exe
+// RUN: %t.c17.o2.exe
+// RUN: %circc translate --input=%s --language=c23 --output=%t.c23.c
+// RUN: FileCheck %s --match-full-lines --input-file=%t.c23.c
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.c %S/Inputs/integer-literals-check.c -o %t.c23.exe
+// RUN: %t.c23.exe
+
+// Decimal INT64_MIN and unsigned values with bit 63 set need portable literal
+// spellings; adjacent values must keep their native EmitC spelling.
+
+!i64 = !cir.int<s, 64>
+!u64 = !cir.int<u, 64>
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+// CBOOL-NEXT: #include <stdbool.h>
+
+module {
+  cir.global external @literal_signed_min_global = #cir.int<-9223372036854775808> : !i64
+// CHECK-NEXT: int64_t literal_signed_min_global = (-9223372036854775807LL - 1LL);
+
+  cir.global external @literal_unsigned_high_global = #cir.int<9223372036854775808> : !u64
+// CHECK-NEXT: uint64_t literal_unsigned_high_global = 9223372036854775808ULL;
+
+  cir.global external @literal_unsigned_max_global = #cir.int<18446744073709551615> : !u64
+// CHECK-NEXT: uint64_t literal_unsigned_max_global = 18446744073709551615ULL;
+
+  cir.global external @literal_signed_near_min_global = #cir.int<-9223372036854775807> : !i64
+// CHECK-NEXT: int64_t literal_signed_near_min_global = -9223372036854775807;
+
+  cir.global external @literal_unsigned_below_high_global = #cir.int<9223372036854775807> : !u64
+// CHECK-NEXT: uint64_t literal_unsigned_below_high_global = 9223372036854775807;
+
+  cir.func @literal_signed_min() -> !i64 {
+    %value = cir.const #cir.int<-9223372036854775808> : !i64
+    cir.return %value : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t literal_signed_min() {
+// CHECK-NEXT:   return (-9223372036854775807LL - 1LL);
+// CHECK-NEXT: }
+
+  cir.func @literal_unsigned_high() -> !u64 {
+    %value = cir.const #cir.int<9223372036854775808> : !u64
+    cir.return %value : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t literal_unsigned_high() {
+// CHECK-NEXT:   return 9223372036854775808ULL;
+// CHECK-NEXT: }
+
+  cir.func @literal_unsigned_max() -> !u64 {
+    %value = cir.const #cir.int<18446744073709551615> : !u64
+    cir.return %value : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t literal_unsigned_max() {
+// CHECK-NEXT:   return 18446744073709551615ULL;
+// CHECK-NEXT: }
+
+  cir.func @literal_signed_near_min() -> !i64 {
+    %value = cir.const #cir.int<-9223372036854775807> : !i64
+    cir.return %value : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t literal_signed_near_min() {
+// CHECK-NEXT:   int64_t v1 = -9223372036854775807;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @literal_unsigned_below_high() -> !u64 {
+    %value = cir.const #cir.int<9223372036854775807> : !u64
+    cir.return %value : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t literal_unsigned_below_high() {
+// CHECK-NEXT:   uint64_t v1 = 9223372036854775807;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+// CHECK-NOT: {{.}}
+}

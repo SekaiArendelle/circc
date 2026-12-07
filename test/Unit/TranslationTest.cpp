@@ -229,5 +229,25 @@ int main() {
   )cir",
                       true))
     return 7;
+
+  // Portable spelling of 64-bit boundary constants must leave borrowed
+  // attributes unchanged for local values and global initializers.
+  if (!checkUnchanged(context, R"cir(
+    module {
+      cir.global external @minimum = #cir.int<-9223372036854775808> : !cir.int<s, 64>
+      cir.global external @highbit = #cir.int<9223372036854775808> : !cir.int<u, 64>
+      cir.global external @maximum = #cir.int<18446744073709551615> : !cir.int<u, 64>
+      cir.func @signed_boundary() -> !cir.int<s, 64> {
+        %value = cir.const #cir.int<-9223372036854775808> : !cir.int<s, 64>
+        cir.return %value : !cir.int<s, 64>
+      }
+      cir.func @unsigned_boundary() -> !cir.int<u, 64> {
+        %value = cir.const #cir.int<18446744073709551615> : !cir.int<u, 64>
+        cir.return %value : !cir.int<u, 64>
+      }
+    }
+  )cir",
+                      true))
+    return 8;
   return 0;
 }

@@ -1,0 +1,84 @@
+# REQUIRES: cir-frontend
+# PIC keeps global linkage within the currently supported metadata profile.
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -fPIC -fclangir -emit-cir %S/Inputs/integer-literals-input.cpp -o %t.cir
+# RUN: %circc translate --input=%t.cir --language=c++17 --output=%t.cpp17.cpp
+# RUN: FileCheck %s --match-full-lines --input-file=%t.cpp17.cpp
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/integer-literals-check.c -o %t.cpp17.o0.exe
+# RUN: %t.cpp17.o0.exe
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp17.cpp %S/Inputs/integer-literals-check.c -o %t.cpp17.o2.exe
+# RUN: %t.cpp17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c++23 --output=%t.cpp23.cpp
+# RUN: FileCheck %s --match-full-lines --input-file=%t.cpp23.cpp
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp23.cpp %S/Inputs/integer-literals-check.c -o %t.cpp23.exe
+# RUN: %t.cpp23.exe
+# RUN: %circc translate --input=%t.cir --language=c11 --output=%t.c11.c
+# RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c11.c
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11.c %S/Inputs/integer-literals-check.c -o %t.c11.exe
+# RUN: %t.c11.exe
+# RUN: %circc translate --input=%t.cir --language=c17 --output=%t.c17.c
+# RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c17.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c17.c %S/Inputs/integer-literals-check.c -o %t.c17.o0.exe
+# RUN: %t.c17.o0.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.c %S/Inputs/integer-literals-check.c -o %t.c17.o2.exe
+# RUN: %t.c17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c23 --output=%t.c23.c
+# RUN: FileCheck %s --match-full-lines --input-file=%t.c23.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.c %S/Inputs/integer-literals-check.c -o %t.c23.exe
+# RUN: %t.c23.exe
+
+# CHECK-NOT: {{.}}
+# CHECK: #include <stdint.h>
+# CBOOL-NEXT: #include <stdbool.h>
+# CHECK-NEXT: int64_t literal_signed_min_global = (-9223372036854775807LL - 1LL);
+# CHECK-NEXT: uint64_t literal_unsigned_high_global = 9223372036854775808ULL;
+# CHECK-NEXT: uint64_t literal_unsigned_max_global = 18446744073709551615ULL;
+# CHECK-NEXT: int64_t literal_signed_near_min_global = -9223372036854775807;
+# CHECK-NEXT: uint64_t literal_unsigned_below_high_global = 9223372036854775807;
+
+# CHECK-NOT: {{.}}
+# CHECK: int64_t literal_signed_min() {
+# CHECK-NEXT:   int64_t v1;
+# CHECK-NEXT:   int64_t* v2 = &v1;
+# CHECK-NEXT:   v1 = (-9223372036854775807LL - 1LL);
+# CHECK-NEXT:   int64_t v3 = v1;
+# CHECK-NEXT:   return v3;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: uint64_t literal_unsigned_high() {
+# CHECK-NEXT:   uint64_t v1;
+# CHECK-NEXT:   uint64_t* v2 = &v1;
+# CHECK-NEXT:   v1 = 9223372036854775808ULL;
+# CHECK-NEXT:   uint64_t v3 = v1;
+# CHECK-NEXT:   return v3;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: uint64_t literal_unsigned_max() {
+# CHECK-NEXT:   uint64_t v1;
+# CHECK-NEXT:   uint64_t* v2 = &v1;
+# CHECK-NEXT:   v1 = 18446744073709551615ULL;
+# CHECK-NEXT:   uint64_t v3 = v1;
+# CHECK-NEXT:   return v3;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: int64_t literal_signed_near_min() {
+# CHECK-NEXT:   int64_t v1;
+# CHECK-NEXT:   int64_t* v2 = &v1;
+# CHECK-NEXT:   int64_t v3 = -9223372036854775807;
+# CHECK-NEXT:   v1 = v3;
+# CHECK-NEXT:   int64_t v4 = v1;
+# CHECK-NEXT:   return v4;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: uint64_t literal_unsigned_below_high() {
+# CHECK-NEXT:   uint64_t v1;
+# CHECK-NEXT:   uint64_t* v2 = &v1;
+# CHECK-NEXT:   uint64_t v3 = 9223372036854775807;
+# CHECK-NEXT:   v1 = v3;
+# CHECK-NEXT:   uint64_t v4 = v1;
+# CHECK-NEXT:   return v4;
+# CHECK-NEXT: }
+# CHECK-NOT: {{.}}
