@@ -70,9 +70,9 @@ repository rather than silently modifying the ignored checkout.
    CIR/MLIR interfaces before deciding on an implementation.
 2. **Implement** — Keep project code outside `.deps/llvm-project` and follow
    the LLVM conventions below.
-3. **Format** — Use the pinned `clang-format` on new files and touched lines.
-   Prefer `git clang-format`/`git-clang-format` when available to avoid
-   unrelated formatting changes.
+3. **Format** — Format changed lines with the pinned `clang-format`, using
+   `pixi run git-clang-format-diff` to preview and `pixi run git-clang-format`
+   to apply. Avoid unrelated formatting changes.
 4. **Build** — Configure when CMake inputs changed, then build the `circc`
    target.
 5. **Test** — Run the tests that cover the changed behavior
@@ -155,9 +155,12 @@ pixi run cmake --fresh -G Ninja -S .deps/llvm-project/llvm -B build -C cmake/cac
 Formatting examples:
 
 ```console
-pixi run clang-format -i tools/circc/circc.cpp
-git clang-format --diff
+pixi run git-clang-format-diff
+pixi run git-clang-format
 ```
+
+The tasks only format lines that changed relative to `main`; untracked files
+are not included.
 
 Do not run a full LLVM build or the full LLVM test suite when the narrower
 `circc` target is sufficient. As tests are added, run the tests that cover the

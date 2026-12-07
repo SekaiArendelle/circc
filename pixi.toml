@@ -5,9 +5,29 @@ description = "A CIR to C translator"
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-arm64"]
 
+[activation.env]
+# Absolute paths to the pinned tools. Tasks invoke these variables instead of
+# bare command names so that an incomplete environment fails loudly instead of
+# falling back to a host-installed tool. POSIX shells expand `$VAR` here, but
+# pixi uses cmd-style expansion on Windows, so the Windows override below
+# spells the paths out with `%VAR%`.
+CIRCC_CMAKE = "$CONDA_PREFIX/bin/cmake"
+CIRCC_NINJA = "$CONDA_PREFIX/bin/ninja"
+CIRCC_PYTHON = "$CONDA_PREFIX/bin/python"
+CIRCC_CLANG_FORMAT = "$CONDA_PREFIX/bin/clang-format"
+CIRCC_GIT_CLANG_FORMAT = "$CONDA_PREFIX/bin/git-clang-format"
+
+[target.win-64.activation.env]
+CIRCC_CMAKE = "%CONDA_PREFIX%\\Library\\bin\\cmake.exe"
+CIRCC_NINJA = "%CONDA_PREFIX%\\Library\\bin\\ninja.exe"
+CIRCC_PYTHON = "%CONDA_PREFIX%\\python.exe"
+CIRCC_CLANG_FORMAT = "%CONDA_PREFIX%\\Library\\bin\\clang-format.exe"
+CIRCC_GIT_CLANG_FORMAT = "%CONDA_PREFIX%\\Library\\bin\\git-clang-format"
+
 [dependencies]
 clang = "==23.1.2"
 clangxx = "==23.1.2"
+clang-tools = "==23.1.2"
 lld = "==23.1.2"
 llvm-tools = "==23.1.2"
 zlib = ">=1.3.2,<2"
@@ -24,12 +44,14 @@ pygments = ">=2.19,<3"
 libedit = ">=3.1,<4"
 
 [tasks]
-fetch-llvm = "python scripts/fetch_llvm.py"
-configure = { cmd = "cmake -G Ninja -S .deps/llvm-project/llvm -B build -C cmake/caches/LLVM.cmake", depends-on = ["fetch-llvm"], inputs = ["pixi.toml", "pixi.lock", "scripts/fetch_llvm.py", "CMakeLists.txt", "cmake/**/*.cmake", "lib/**/CMakeLists.txt", "tools/**/CMakeLists.txt", "test/CMakeLists.txt", "test/lit.site.cfg.py.in"], outputs = ["build/CMakeCache.txt", "build/build.ninja"] }
-build = { cmd = "cmake --build build --target circc", depends-on = ["configure"] }
-build-clang = { cmd = "cmake --build build --target clang", depends-on = ["configure"] }
+fetch-llvm = "\"$CIRCC_PYTHON\" scripts/fetch_llvm.py"
+configure = { cmd = "\"$CIRCC_CMAKE\" -G Ninja -DCMAKE_MAKE_PROGRAM=\"$CIRCC_NINJA\" -S .deps/llvm-project/llvm -B build -C cmake/caches/LLVM.cmake", depends-on = ["fetch-llvm"], inputs = ["pixi.toml", "pixi.lock", "scripts/fetch_llvm.py", "CMakeLists.txt", "cmake/**/*.cmake", "lib/**/CMakeLists.txt", "tools/**/CMakeLists.txt", "test/CMakeLists.txt", "test/lit.site.cfg.py.in"], outputs = ["build/CMakeCache.txt", "build/build.ninja"] }
+build = { cmd = "\"$CIRCC_CMAKE\" --build build --target circc", depends-on = ["configure"] }
+build-clang = { cmd = "\"$CIRCC_CMAKE\" --build build --target clang", depends-on = ["configure"] }
 clang-cir = "build/bin/clang"
 circc = "build/bin/circc"
-tests = { cmd = "cmake --build build --target check-circc", depends-on = ["build"] }
-build-test-tools = { cmd = "cmake --build build --target FileCheck not", depends-on = ["build"] }
-test = { cmd = "python build/bin/llvm-lit.py -sv", depends-on = ["build-test-tools"], description = "Run selected regression test files or directories" }
+tests = { cmd = "\"$CIRCC_CMAKE\" --build build --target check-circc", depends-on = ["build"] }
+build-test-tools = { cmd = "\"$CIRCC_CMAKE\" --build build --target FileCheck not", depends-on = ["build"] }
+test = { cmd = "\"$CIRCC_PYTHON\" build/bin/llvm-lit.py -sv", depends-on = ["build-test-tools"], description = "Run selected regression test files or directories" }
+git-clang-format-diff = { cmd = "\"$CIRCC_PYTHON\" \"$CIRCC_GIT_CLANG_FORMAT\" --binary \"$CIRCC_CLANG_FORMAT\" --diff main", description = "Preview clang-format changes on lines changed relative to main" }
+git-clang-format = { cmd = "\"$CIRCC_PYTHON\" \"$CIRCC_GIT_CLANG_FORMAT\" --binary \"$CIRCC_CLANG_FORMAT\" --force main", description = "Apply clang-format to lines changed relative to main" }
