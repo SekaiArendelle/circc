@@ -35,6 +35,21 @@
 # RUN: echo "module { cir.global external @true = #cir.int<1> : !cir.int<s, 32> }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-GLOBAL
 # RUN: echo "module { cir.func @false() { cir.return } }" | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=C-INVALID
 
+# Generated locals can shadow globals and callees, including in initializers.
+# Reject the EmitC v<digits> family consistently across output modes.
+# RUN: echo 'module { cir.func @v1(%number: !cir.int<s, 32>) -> !cir.int<s, 32> { cir.return %number : !cir.int<s, 32> } }' | not %circc translate --language=c11 2>&1 | FileCheck %s --check-prefix=TEMP-FUNCTION
+# RUN: echo 'module { cir.func private @v27(!cir.int<s, 32>) -> !cir.int<s, 32> }' | not %circc translate --language=c17 2>&1 | FileCheck %s --check-prefix=TEMP-DECLARATION
+# RUN: echo 'module { cir.global external @v1 = #cir.int<0> : !cir.int<s, 32> cir.func @read_first() -> !cir.int<s, 32> { %address = cir.get_global @v1 : !cir.ptr<!cir.int<s, 32>> %number = cir.load %address : !cir.ptr<!cir.int<s, 32>>, !cir.int<s, 32> cir.return %number : !cir.int<s, 32> } }' | not %circc translate --language=c23 2>&1 | FileCheck %s --check-prefix=TEMP-GLOBAL
+# RUN: echo 'module { cir.global external @v1 = #cir.int<0> : !cir.int<s, 32> }' | not %circc translate --language=c++17 2>&1 | FileCheck %s --check-prefix=TEMP-GLOBAL
+# RUN: echo 'module { cir.global external @v2 = #cir.ptr<null> : !cir.ptr<!cir.void> }' | not %circc translate --language=c++23 2>&1 | FileCheck %s --check-prefix=TEMP-POINTER
+# RUN: echo 'module { cir.func @v() { cir.return } cir.func @v1_value() { cir.return } cir.func @value1() { cir.return } }' | %circc translate --output=%t.names.cpp
+# RUN: %clangxx -std=c++17 -pedantic-errors -fsyntax-only %t.names.cpp
+
+# TEMP-FUNCTION: error: source symbol 'v1' conflicts with generated local names
+# TEMP-DECLARATION: error: source symbol 'v27' conflicts with generated local names
+# TEMP-GLOBAL: error: source symbol 'v1' conflicts with generated local names
+# TEMP-POINTER: error: source symbol 'v2' conflicts with generated local names
+
 # INVALID: error: function name is not a valid C++ identifier
 # C-INVALID: error: function name is not a valid C identifier
 # C-GLOBAL: error: global name is not a valid C identifier

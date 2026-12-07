@@ -13,6 +13,7 @@
 #include "mlir/Dialect/LLVMIR/LLVMTypes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/RegionGraphTraits.h"
+#include "mlir/IR/SymbolTable.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
 #include "mlir/Support/LLVM.h"
@@ -741,6 +742,23 @@ lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
   if (mlir::failed(prepared))
     return mlir::failure();
   sourceModule = **prepared;
+
+  // EmitC numbers locals independently in each function as v1, v2, etc. A
+  // local can shadow a source global or callee even in its own initializer.
+  for (mlir::Operation &operation : sourceModule.getBody()->getOperations()) {
+    auto symbol = operation.getAttrOfType<mlir::StringAttr>(
+        mlir::SymbolTable::getSymbolAttrName());
+    if (!symbol)
+      continue;
+    llvm::StringRef name = symbol.getValue();
+    if (name.consume_front("v") && !name.empty() &&
+        llvm::all_of(name,
+                     [](char character) { return llvm::isDigit(character); })) {
+      operation.emitError("source symbol '")
+          << symbol.getValue() << "' conflicts with generated local names";
+      return mlir::failure();
+    }
+  }
 
   clang::LangOptions languageOptions;
   std::vector<std::string> includes;
