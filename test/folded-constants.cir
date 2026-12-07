@@ -1,0 +1,220 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -O2 %t.cpp %S/Inputs/folded-constants-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/folded-constants-check.cpp -o %t.exe
+// RUN: %t.exe
+
+// An address escape, a read before initialization, or a conditional store must
+// retain the unsupported const-storage diagnostic.
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func private @escape(!p) cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p cir.call @escape(%address) : (!p) -> () cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() -> !i { %address = cir.alloca "offset" align(4) init const : !p %v = cir.load %address : !p, !i %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p cir.return %v : !i } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad(%b: !cir.bool) -> !i { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.brcond %b ^init, ^read ^init: cir.store %c, %address : !i, !p cir.br ^read ^read: %v = cir.load %address : !p, !i cir.return %v : !i } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad(%b: !cir.bool) -> !i { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.if %b { cir.store %c, %address : !i, !p } %v = cir.load %address : !p, !i cir.return %v : !i } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+
+// An init marker alone is insufficient; require one store of a literal.
+// RUN: echo '!i = !cir.int<s, 32> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !cir.ptr<!i> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad(%c: !i) { %address = cir.alloca "offset" align(4) init const : !p cir.store %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p cir.store %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+
+// Qualifiers and specialized or unknown attributes must not disappear, even
+// when a load's result is unused.
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p %v = cir.load volatile %address : !p, !i cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p %v = cir.load invariant %address : !p, !i cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p %v = cir.load atomic(acquire) %address : !p, !i cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store volatile %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store nontemporal %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p {extra} %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address {extra} : !i, !p cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo '!i = !cir.int<s, 32> !p = !cir.ptr<!i> module { cir.func @bad() { %address = cir.alloca "offset" align(4) init const : !p %c = cir.const #cir.int<45> : !i cir.store %c, %address : !i, !p %v = cir.load %address : !p, !i {extra} cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// ALLOCA: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+
+!i = !cir.int<s, 32>
+!u64 = !cir.int<u, 64>
+!p = !cir.ptr<!i>
+module {
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+  cir.func private @folded_observe(!i)
+// CHECK-NEXT: void folded_observe(int32_t);
+
+  // Frontend shape for an already evaluated offset: the literal is shared by
+  // repeated reads, including reads two scopes deep and inside an if.
+  cir.func @folded_nested(%condition: !cir.bool) -> !i {
+    %offset = cir.alloca "offset" align(4) init const : !p
+    %constant = cir.const #cir.int<45> : !i
+    cir.store align(4) %constant, %offset : !i, !p
+    cir.scope {
+      %first = cir.load align(4) %offset : !p, !i
+      cir.call @folded_observe(%first) : (!i) -> ()
+      cir.scope {
+        %second = cir.load align(4) %offset : !p, !i
+        cir.call @folded_observe(%second) : (!i) -> ()
+        cir.if %condition {
+          %third = cir.load align(4) %offset : !p, !i
+          cir.return %third : !i
+        }
+      }
+    }
+    %last = cir.load align(4) %offset : !p, !i
+    cir.return %last : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t folded_nested(bool v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   v2 = 45;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   folded_observe(v2);
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   folded_observe(v2);
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @folded_boolean() -> !cir.bool {
+    %slot = cir.alloca "enabled" align(1) init const : !cir.ptr<!cir.bool>
+    %constant = cir.const #cir.bool<true> : !cir.bool
+    cir.store align(1) %constant, %slot : !cir.bool, !cir.ptr<!cir.bool>
+    %loaded = cir.load align(1) %slot : !cir.ptr<!cir.bool>, !cir.bool
+    cir.return %loaded : !cir.bool
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool folded_boolean() {
+// CHECK-NEXT:   bool v1;
+// CHECK-NEXT:   v1 = true;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @folded_unsigned() -> !u64 {
+    %slot = cir.alloca "mask" align(8) init const : !cir.ptr<!u64>
+    %constant = cir.const #cir.int<4294967296> : !u64
+    cir.store align(8) %constant, %slot : !u64, !cir.ptr<!u64>
+    %loaded = cir.load align(8) %slot : !cir.ptr<!u64>, !u64
+    cir.return %loaded : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t folded_unsigned() {
+// CHECK-NEXT:   uint64_t v1;
+// CHECK-NEXT:   v1 = 4294967296;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @folded_float() -> !cir.float {
+    %slot = cir.alloca "scale" align(4) init const : !cir.ptr<!cir.float>
+    %constant = cir.const #cir.fp<2.500000e+00> : !cir.float
+    cir.store align(4) %constant, %slot : !cir.float, !cir.ptr<!cir.float>
+    %loaded = cir.load align(4) %slot : !cir.ptr<!cir.float>, !cir.float
+    cir.return %loaded : !cir.float
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float folded_float() {
+// CHECK-NEXT:   float v1;
+// CHECK-NEXT:   v1 = 2.500000000e+00f;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @folded_negative_zero() -> !cir.double {
+    %slot = cir.alloca "negative_zero" align(8) init const : !cir.ptr<!cir.double>
+    %constant = cir.const #cir.fp<-0.000000e+00> : !cir.double
+    cir.store align(8) %constant, %slot : !cir.double, !cir.ptr<!cir.double>
+    %loaded = cir.load align(8) %slot : !cir.ptr<!cir.double>, !cir.double
+    cir.return %loaded : !cir.double
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double folded_negative_zero() {
+// CHECK-NEXT:   double v1;
+// CHECK-NEXT:   v1 = -0.0e+00;
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func @folded_null() -> !p {
+    %slot = cir.alloca "empty" align(8) init const : !cir.ptr<!p>
+    %constant = cir.const #cir.ptr<null> : !p
+    cir.store align(8) %constant, %slot : !p, !cir.ptr<!p>
+    %loaded = cir.load align(8) %slot : !cir.ptr<!p>, !p
+    cir.return %loaded : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* folded_null() {
+// CHECK-NEXT:   return nullptr;
+// CHECK-NEXT: }
+
+  // Both an unread local and an unused load can disappear after their literal
+  // initialization is proven. The shared initializer must survive until both
+  // candidates have been processed.
+  cir.func @folded_unused() {
+    %unread = cir.alloca "unread" align(4) init const : !p
+    %unused = cir.alloca "unused" align(4) init const : !p
+    %constant = cir.const #cir.int<45> : !i
+    cir.store %constant, %unread : !i, !p
+    cir.store %constant, %unused : !i, !p
+    %loaded = cir.load %unused : !p, !i
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void folded_unused() {
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  // Dominance is determined by the CFG rather than block layout.
+  cir.func @folded_blocks() -> !i {
+    %slot = cir.alloca "negative" align(4) init const : !p
+    cir.br ^initialize
+  ^read:
+    %loaded = cir.load %slot : !p, !i
+    cir.return %loaded : !i
+  ^initialize:
+    %constant = cir.const #cir.int<-9> : !i
+    cir.store %constant, %slot : !i, !p
+    cir.br ^read
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t folded_blocks() {
+// CHECK-NEXT:   int32_t v1;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v1 = -9;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: }
+
+  // A mutable local with the same single literal store is not promoted.
+  cir.func @unfolded_local() -> !i {
+    %slot = cir.alloca "ordinary" align(4) init : !p
+    %constant = cir.const #cir.int<45> : !i
+    cir.store %constant, %slot : !i, !p
+    %loaded = cir.load %slot : !p, !i
+    cir.return %loaded : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t unfolded_local() {
+// CHECK-NEXT:   int32_t v1;
+// CHECK-NEXT:   int32_t* v2;
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v2 = &v1;
+// CHECK-NEXT:   v3 = 45;
+// CHECK-NEXT:   v1 = v3;
+// CHECK-NEXT:   v4 = v1;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+// CHECK-NOT: {{.}}
+}

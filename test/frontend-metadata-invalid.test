@@ -1,0 +1,8 @@
+# RUN: echo 'module { cir.func @f(%x: !cir.int<s, 32> {llvm.signext}) { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ABI
+# RUN: echo 'module { cir.func @f(%x: !cir.int<s, 32> {llvm.noundef = true}) { cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NOUNDEF
+# RUN: echo 'module { cir.func @f(%address: !cir.ptr<!cir.int<s, 32>>) -> !cir.int<s, 32> { %x = cir.load align(1) %address : !cir.ptr<!cir.int<s, 32>>, !cir.int<s, 32> cir.return %x : !cir.int<s, 32> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=LOAD
+# RUN: echo 'module { cir.func @f(%address: !cir.ptr<!cir.int<s, 32>>, %x: !cir.int<s, 32>) { cir.store align(1) %x, %address : !cir.int<s, 32>, !cir.ptr<!cir.int<s, 32>> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=STORE
+# NOUNDEF: should be a unit attribute
+# ABI: error: function has visibility, ABI, or metadata attributes that are not yet supported
+# LOAD: error: specialized loads are not yet supported
+# STORE: error: specialized stores are not yet supported

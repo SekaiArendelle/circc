@@ -1,0 +1,517 @@
+// RUN: %circc translate --input=%s --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -O2 %t.cpp %S/Inputs/structured-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/structured-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: echo 'module { cir.func @bad() { cir.scope { %address = cir.alloca "p" align(4) const : !cir.ptr<!cir.int<s, 32>> } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo 'module { cir.func @bad() { cir.scope { %address = cir.alloca "p" align(4) cleanup_dest_slot : !cir.ptr<!cir.int<s, 32>> } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo 'module { cir.func @bad(%n: !cir.int<u, 64>) { cir.scope { %address = cir.alloca "p" align(4) size(%n) : !cir.ptr<!cir.int<s, 32>> } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALLOCA
+// RUN: echo 'module { cir.func @bad() { cir.cleanup.scope { cir.yield } cleanup all { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=REGION
+// RUN: echo 'module { cir.func @bad() { cir.cleanup.scope { cir.yield } cleanup eh { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=REGION
+// RUN: echo 'module { cir.func @bad() { cir.try { cir.yield } unwind (%e: !cir.eh_token) { cir.resume %e : !cir.eh_token } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=EH
+// RUN: echo 'module { cir.func @bad(%x: !cir.array<!cir.int<s, 32> x 2>) { %y = cir.scope { cir.yield %x : !cir.array<!cir.int<s, 32> x 2> } : !cir.array<!cir.int<s, 32> x 2> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RESULT
+// RUN: echo 'module { cir.func @bad() { cir.while { cir.yield } do { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CONDITION
+// RUN: echo 'module { cir.func @bad() { cir.while { cir.return } do { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CONDEND
+// RUN: echo 'module { cir.func @bad(%c: !cir.bool) { cir.for : cond { cir.condition(%c) } body { cir.yield } step { cir.return } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=STEP
+// RUN: echo 'module { cir.func @bad(%c: !cir.bool) { cir.ternary(%c, true { cir.unreachable }, false { cir.yield }) : (!cir.bool) -> () cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=TERNARY
+// RUN: echo 'module { cir.func @bad() { cir.scope { cir.yield ^other: cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=YIELD
+// RUN: echo 'module { cir.func @bad(%c: !cir.bool) { cir.while { cir.break ^test: cir.condition(%c) } do { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=EXIT
+
+// ALLOCA: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+// REGION: error: unsupported region operation for CIR preparation: cir.cleanup.scope
+// EH: error: unsupported region operation for CIR preparation: cir.try
+// RESULT: error: only scalar structured region results are supported, got
+// CONDITION: error: yield is not supported in a loop condition region
+// CONDEND: error: loop condition region must end with cir.condition
+// STEP: error: loop step region must end with cir.yield
+// TERNARY: error: ternary region must end with cir.yield
+// YIELD: error: only the last block of this region may yield during CIR preparation
+// EXIT: error: break and continue are supported only in loop bodies
+
+!i = !cir.int<s, 32>
+!p = !cir.ptr<!i>
+module {
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+  cir.func private @loop_more(!p) -> !cir.bool
+// CHECK-NEXT: bool loop_more(int32_t*);
+  cir.func private @loop_tick(!p)
+// CHECK-NEXT: void loop_tick(int32_t*);
+  cir.func private @loop_body(!p)
+// CHECK-NEXT: void loop_body(int32_t*);
+  cir.func private @loop_reset(!p)
+// CHECK-NEXT: void loop_reset(int32_t*);
+  cir.func private @loop_skip(!p) -> !cir.bool
+// CHECK-NEXT: bool loop_skip(int32_t*);
+  cir.func private @loop_stop(!p) -> !cir.bool
+// CHECK-NEXT: bool loop_stop(int32_t*);
+  cir.func private @effect_left(!i) -> !i
+// CHECK-NEXT: int32_t effect_left(int32_t);
+  cir.func private @effect_right(!i) -> !i
+// CHECK-NEXT: int32_t effect_right(int32_t);
+  cir.func private @effect_bool(!i) -> !cir.bool
+// CHECK-NEXT: bool effect_bool(int32_t);
+// A call nested in a ternary needs this declaration after preparation.
+// CHECK-NEXT: int32_t nested_callee(int32_t v1);
+
+  // The alloca starts inside the scope, which has multiple blocks and a value.
+  cir.func @scoped_value(%value: !i) -> !i {
+    %result = cir.scope {
+      %slot = cir.alloca "slot" align(4) : !p
+      cir.store %value, %slot : !i, !p
+      cir.br ^read
+    ^read:
+      %loaded = cir.load %slot : !p, !i
+      cir.yield %loaded : !i
+    } : !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scoped_value(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = v1;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v4 = v2;
+// CHECK-NEXT:   v5 = (int32_t) v4;
+// CHECK-NEXT:   v6 = v5;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @if_early(%condition: !cir.bool, %left: !i, %right: !i) -> !i {
+    cir.if %condition {
+      cir.return %left : !i
+    }
+    %result = cir.call @effect_right(%right) : (!i) -> !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t if_early(bool v1, int32_t v2, int32_t v3) {
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v4 = effect_right(v3);
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+
+  // Both arms return; the continuation block created by flattening is dead.
+  cir.func @if_returns(%condition: !cir.bool, %left: !i, %right: !i) -> !i {
+    cir.if %condition {
+      cir.return %left : !i
+    } else {
+      cir.return %right : !i
+    }
+    cir.return %left : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t if_returns(bool v1, int32_t v2, int32_t v3) {
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  // Helpers count condition, body, and step evaluations separately.
+  cir.func @while_loop(%state: !p) {
+    cir.while {
+      %more = cir.call @loop_more(%state) : (!p) -> !cir.bool
+      cir.condition(%more)
+    } do {
+      cir.call @loop_body(%state) : (!p) -> ()
+      cir.call @loop_tick(%state) : (!p) -> ()
+      cir.yield
+    }
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void while_loop(int32_t* v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = loop_more(v1);
+// CHECK-NEXT:   if (v2) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   loop_body(v1);
+// CHECK-NEXT:   loop_tick(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  cir.func @do_loop(%state: !p) {
+    cir.do {
+      cir.call @loop_body(%state) : (!p) -> ()
+      cir.call @loop_tick(%state) : (!p) -> ()
+      cir.yield
+    } while {
+      %more = cir.call @loop_more(%state) : (!p) -> !cir.bool
+      cir.condition(%more)
+    }
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void do_loop(int32_t* v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = loop_more(v1);
+// CHECK-NEXT:   if (v2) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   loop_body(v1);
+// CHECK-NEXT:   loop_tick(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  cir.func @do_exits(%state: !p) {
+    cir.do {
+      cir.call @loop_tick(%state) : (!p) -> ()
+      %skip = cir.call @loop_skip(%state) : (!p) -> !cir.bool
+      cir.if %skip {
+        cir.continue
+      }
+      %stop = cir.call @loop_stop(%state) : (!p) -> !cir.bool
+      cir.if %stop {
+        cir.break
+      }
+      cir.call @loop_body(%state) : (!p) -> ()
+      cir.yield
+    } while {
+      %more = cir.call @loop_more(%state) : (!p) -> !cir.bool
+      cir.condition(%more)
+    }
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void do_exits(int32_t* v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   goto label3;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = loop_more(v1);
+// CHECK-NEXT:   if (v2) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label8;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   loop_tick(v1);
+// CHECK-NEXT:   v3 = loop_skip(v1);
+// CHECK-NEXT:   if (v3) {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   v4 = loop_stop(v1);
+// CHECK-NEXT:   if (v4) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label8;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   loop_body(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  cir.func @for_loop(%state: !p) {
+    cir.for : cond {
+      %more = cir.call @loop_more(%state) : (!p) -> !cir.bool
+      cir.condition(%more)
+    } body {
+      cir.call @loop_body(%state) : (!p) -> ()
+      cir.yield
+    } step {
+      cir.call @loop_tick(%state) : (!p) -> ()
+      cir.yield
+    }
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void for_loop(int32_t* v1) {
+// CHECK-NEXT:   bool v2;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v2 = loop_more(v1);
+// CHECK-NEXT:   if (v2) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   loop_body(v1);
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   loop_tick(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  // Inner exits must target the inner while. Outer continue must run the for
+  // step, and outer break must bypass it. Each exit is nested inside an if.
+  cir.func @nested_loops(%outer: !p, %inner: !p) {
+    cir.for : cond {
+      %outerMore = cir.call @loop_more(%outer) : (!p) -> !cir.bool
+      cir.condition(%outerMore)
+    } body {
+      cir.call @loop_reset(%inner) : (!p) -> ()
+      cir.while {
+        %innerMore = cir.call @loop_more(%inner) : (!p) -> !cir.bool
+        cir.condition(%innerMore)
+      } do {
+        cir.call @loop_tick(%inner) : (!p) -> ()
+        %innerSkip = cir.call @loop_skip(%inner) : (!p) -> !cir.bool
+        cir.if %innerSkip {
+          cir.continue
+        }
+        %innerStop = cir.call @loop_stop(%inner) : (!p) -> !cir.bool
+        cir.if %innerStop {
+          cir.break
+        }
+        cir.call @loop_body(%inner) : (!p) -> ()
+        cir.yield
+      }
+      %outerSkip = cir.call @loop_skip(%outer) : (!p) -> !cir.bool
+      cir.if %outerSkip {
+        cir.continue
+      }
+      %outerStop = cir.call @loop_stop(%outer) : (!p) -> !cir.bool
+      cir.if %outerStop {
+        cir.break
+      }
+      cir.call @loop_body(%outer) : (!p) -> ()
+      cir.yield
+    } step {
+      cir.call @loop_tick(%outer) : (!p) -> ()
+      cir.yield
+    }
+    cir.return
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void nested_loops(int32_t* v1, int32_t* v2) {
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v3 = loop_more(v1);
+// CHECK-NEXT:   if (v3) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label16;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   loop_reset(v2);
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v4 = loop_more(v2);
+// CHECK-NEXT:   if (v4) {
+// CHECK-NEXT:     goto label5;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label10;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   loop_tick(v2);
+// CHECK-NEXT:   v5 = loop_skip(v2);
+// CHECK-NEXT:   if (v5) {
+// CHECK-NEXT:     goto label6;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label7;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   v6 = loop_stop(v2);
+// CHECK-NEXT:   if (v6) {
+// CHECK-NEXT:     goto label8;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label9;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label8:
+// CHECK-NEXT:   goto label10;
+// CHECK-NEXT: label9:
+// CHECK-NEXT:   loop_body(v2);
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label10:
+// CHECK-NEXT:   v7 = loop_skip(v1);
+// CHECK-NEXT:   if (v7) {
+// CHECK-NEXT:     goto label11;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label12;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label11:
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label12:
+// CHECK-NEXT:   v8 = loop_stop(v1);
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label13;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label14;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label13:
+// CHECK-NEXT:   goto label16;
+// CHECK-NEXT: label14:
+// CHECK-NEXT:   loop_body(v1);
+// CHECK-NEXT:   goto label15;
+// CHECK-NEXT: label15:
+// CHECK-NEXT:   loop_tick(v1);
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label16:
+// CHECK-NEXT:   return;
+// CHECK-NEXT: }
+
+  cir.func @ternary_effects(%condition: !cir.bool, %value: !i) -> !i {
+    %result = cir.ternary(%condition, true {
+      %left = cir.call @nested_callee(%value) : (!i) -> !i
+      cir.yield %left : !i
+    }, false {
+      %right = cir.call @effect_right(%value) : (!i) -> !i
+      cir.yield %right : !i
+    }) : (!cir.bool) -> !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t ternary_effects(bool v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   int32_t v5;
+// CHECK-NEXT:   int32_t v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v3 = nested_callee(v2);
+// CHECK-NEXT:   v4 = (int32_t) v3;
+// CHECK-NEXT:   v7 = v4;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v5 = effect_right(v2);
+// CHECK-NEXT:   v6 = (int32_t) v5;
+// CHECK-NEXT:   v7 = v6;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @short_circuit(%left: !cir.bool, %value: !i) -> !cir.bool {
+    %result = cir.ternary(%left, true {
+      %right = cir.call @effect_bool(%value) : (!i) -> !cir.bool
+      cir.yield %right : !cir.bool
+    }, false {
+      %no = cir.const #cir.bool<false> : !cir.bool
+      cir.yield %no : !cir.bool
+    }) : (!cir.bool) -> !cir.bool
+    cir.return %result : !cir.bool
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool short_circuit(bool v1, int32_t v2) {
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   if (v1) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v3 = effect_bool(v2);
+// CHECK-NEXT:   v4 = (bool) v3;
+// CHECK-NEXT:   v7 = v4;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v5 = false;
+// CHECK-NEXT:   v6 = (bool) v5;
+// CHECK-NEXT:   v7 = v6;
+// CHECK-NEXT:   goto label4;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @nested_callee(%value: !i) -> !i {
+    %result = cir.call @effect_left(%value) : (!i) -> !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t nested_callee(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   v2 = effect_left(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  // This flat function in the same module must not have its alloca hoisted.
+  cir.func @flat_order(%value: !i) -> !i {
+    cir.br ^body
+  ^body:
+    %slot = cir.alloca "slot" align(4) : !p
+    cir.store %value, %slot : !i, !p
+    %result = cir.load %slot : !p, !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t flat_order(int32_t v1) {
+// CHECK-NEXT:   int32_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int32_t v4;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   v2 = v1;
+// CHECK-NEXT:   v4 = v2;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

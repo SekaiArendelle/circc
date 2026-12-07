@@ -2,7 +2,9 @@
 
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
 
+#include "mlir/Dialect/DLTI/DLTI.h"
 #include "mlir/Dialect/EmitC/IR/EmitC.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
@@ -105,7 +107,8 @@ int runTranslate() {
   mlir::DialectRegistry registry;
   registry.insert<cir::CIRDialect, mlir::emitc::EmitCDialect>();
   mlir::MLIRContext context(registry);
-  context.loadDialect<cir::CIRDialect, mlir::emitc::EmitCDialect>();
+  context.loadDialect<cir::CIRDialect, mlir::DLTIDialect,
+                      mlir::emitc::EmitCDialect, mlir::LLVM::LLVMDialect>();
 
   std::string errorMessage;
   auto input = mlir::openInputFile(InputFilename, &errorMessage);

@@ -1,0 +1,44 @@
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/frontend-metadata-check.cpp -o %t.exe
+// RUN: %t.exe
+
+!i = !cir.int<s, 32>
+!p = !cir.ptr<!i>
+module {
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+  cir.func private @metadata_callee(!i {llvm.noundef}) -> (!i {llvm.noundef})
+// CHECK-NEXT: int32_t metadata_callee(int32_t);
+
+  cir.func no_inline dso_local @metadata_identity(%value: !i {llvm.noundef}) -> (!i {llvm.noundef}) {
+    cir.return %value : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t metadata_identity(int32_t v1) {
+// CHECK-NEXT:   return v1;
+// CHECK-NEXT: }
+
+  cir.func inline_hint dso_local @metadata_call(%value: !i {llvm.noundef}) -> !i {
+    %result = cir.call @metadata_callee(%value) : (!i {llvm.noundef}) -> (!i {llvm.noundef})
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t metadata_call(int32_t v1) {
+// CHECK-NEXT:   int32_t v2 = metadata_callee(v1);
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @aligned_update(%address: !p, %value: !i) -> !i {
+    %before = cir.load align(4) %address : !p, !i
+    cir.store align(16) %value, %address : !i, !p
+    cir.return %before : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t aligned_update(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3 = *v1;
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

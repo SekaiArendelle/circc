@@ -145,6 +145,13 @@ Run selected regression test files or directories (builds `circc` first):
 pixi run test test/globals.cir test/globals-invalid.test
 ```
 
+Runtime scalar, structured control-flow, constant-folding, frontend, and API
+regressions:
+
+```console
+pixi run test test/scalars.cir test/scalar-poison.cir test/structured.cir test/folded-constants.cir test/frontend-cpp23.test test/api.test
+```
+
 After changing `cmake/caches/LLVM.cmake`, remember that cache entries without
 `FORCE` may retain their old values. Use a fresh configure when required:
 

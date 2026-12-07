@@ -51,7 +51,7 @@ build-clang = { cmd = "\"$CIRCC_CMAKE\" --build build --target clang", depends-o
 clang-cir = "build/bin/clang"
 circc = "build/bin/circc"
 tests = { cmd = "\"$CIRCC_CMAKE\" --build build --target check-circc", depends-on = ["build"] }
-build-test-tools = { cmd = "\"$CIRCC_CMAKE\" --build build --target FileCheck not", depends-on = ["build"] }
+build-test-tools = { cmd = "\"$CIRCC_CMAKE\" --build build --target FileCheck not circc-api-test", depends-on = ["build"] }
 test = { cmd = "\"$CIRCC_PYTHON\" build/bin/llvm-lit.py -sv", depends-on = ["build-test-tools"], description = "Run selected regression test files or directories" }
 git-clang-format-diff = { cmd = "\"$CIRCC_PYTHON\" \"$CIRCC_GIT_CLANG_FORMAT\" --binary \"$CIRCC_CLANG_FORMAT\" --diff main", description = "Preview clang-format changes on lines changed relative to main" }
 git-clang-format = { cmd = "\"$CIRCC_PYTHON\" \"$CIRCC_GIT_CLANG_FORMAT\" --binary \"$CIRCC_CLANG_FORMAT\" --force main", description = "Apply clang-format to lines changed relative to main" }

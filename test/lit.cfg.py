@@ -21,8 +21,17 @@ llvm_config.add_tool_substitutions(
         ToolSubst("FileCheck"),
         ToolSubst("not"),
         ToolSubst("%circc", command=os.path.join(config.circc_tools_dir, "circc")),
+        ToolSubst(
+            "%api_test", command=os.path.join(config.circc_tools_dir, "circc-api-test")
+        ),
     ],
     [config.llvm_tools_dir],
 )
 
 config.substitutions.append(("%clangxx", config.circc_cxx_compiler))
+
+# Source-to-CIR tests use the optional locally built frontend.
+frontend = os.path.join(config.circc_tools_dir, "clang")
+if os.path.isfile(frontend) or os.path.isfile(frontend + ".exe"):
+    config.available_features.add("cir-frontend")
+    config.substitutions.append(("%clang_cir", frontend))

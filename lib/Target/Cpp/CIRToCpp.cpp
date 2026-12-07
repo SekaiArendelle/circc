@@ -1,5 +1,8 @@
 #include "circc/Target/Cpp/CIRToCpp.h"
 
+#include "CppLowering.h"
+#include "PrepareCIR.h"
+
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
@@ -24,6 +27,9 @@
 
 namespace {
 
+using circc::detail::convertType;
+using circc::detail::lookup;
+
 bool isCppIdentifier(llvm::StringRef name,
                      clang::IdentifierTable &identifiers) {
   if (name.empty() || !(llvm::isAlpha(name.front()) || name.front() == '_'))
@@ -47,12 +53,19 @@ uint64_t naturalAlignment(mlir::Type type) {
   return 0;
 }
 
-static bool hasNonEmptyDictionaries(std::optional<mlir::ArrayAttr> attributes) {
+bool hasUnsupportedScalarAttributes(std::optional<mlir::ArrayAttr> attributes) {
   if (!attributes)
     return false;
   return llvm::any_of(*attributes, [](mlir::Attribute attribute) {
     auto dictionary = mlir::dyn_cast<mlir::DictionaryAttr>(attribute);
-    return !dictionary || !dictionary.empty();
+    if (!dictionary)
+      return true;
+    // noundef records the valid-input contract; ordinary C++ values already
+    // have that contract. ABI-changing attributes still require lowering.
+    return llvm::any_of(dictionary, [](mlir::NamedAttribute entry) {
+      return entry.getName() != "llvm.noundef" ||
+             !mlir::isa<mlir::UnitAttr>(entry.getValue());
+    });
   });
 }
 
@@ -63,54 +76,6 @@ void createInclude(mlir::OpBuilder &builder, mlir::Location location,
   state.addAttribute("include", builder.getStringAttr(name));
   state.addAttribute("is_standard_include", builder.getUnitAttr());
   builder.create(state);
-}
-
-mlir::FailureOr<mlir::Type> convertType(mlir::Type type,
-                                        mlir::Operation *context,
-                                        mlir::OpBuilder &builder) {
-  if (auto integer = mlir::dyn_cast<cir::IntType>(type)) {
-    if (integer.isBitInt() ||
-        !llvm::is_contained({8U, 16U, 32U, 64U}, integer.getWidth())) {
-      context->emitError("only fundamental 8-, 16-, 32-, and 64-bit CIR "
-                         "integer types are supported");
-      return mlir::failure();
-    }
-    mlir::IntegerType::SignednessSemantics signedness =
-        integer.isSigned() ? mlir::IntegerType::SignednessSemantics::Signed
-                           : mlir::IntegerType::SignednessSemantics::Unsigned;
-    return mlir::IntegerType::get(builder.getContext(), integer.getWidth(),
-                                  signedness);
-  }
-  if (mlir::isa<cir::BoolType>(type))
-    return builder.getI1Type();
-  if (mlir::isa<cir::SingleType>(type))
-    return builder.getF32Type();
-  if (mlir::isa<cir::DoubleType>(type))
-    return builder.getF64Type();
-  if (auto pointer = mlir::dyn_cast<cir::PointerType>(type)) {
-    if (pointer.getAddrSpace()) {
-      context->emitError("non-default pointer address spaces are not "
-                         "supported");
-      return mlir::failure();
-    }
-    auto pointee = convertType(pointer.getPointee(), context, builder);
-    if (mlir::failed(pointee))
-      return mlir::failure();
-    return mlir::emitc::PointerType::get(*pointee);
-  }
-  context->emitError("unsupported CIR type for C++ translation: ") << type;
-  return mlir::failure();
-}
-
-mlir::FailureOr<mlir::Value>
-lookup(mlir::Value value, mlir::Operation *context,
-       const llvm::DenseMap<mlir::Value, mlir::Value> &values) {
-  auto found = values.find(value);
-  if (found == values.end()) {
-    context->emitError("value is not produced by a supported CIR operation");
-    return mlir::failure();
-  }
-  return found->second;
 }
 
 mlir::FailureOr<mlir::Value>
@@ -271,7 +236,9 @@ mlir::LogicalResult
 lowerLoad(cir::LoadOp load, mlir::OpBuilder &builder,
           llvm::DenseMap<mlir::Value, mlir::Value> &values,
           const llvm::DenseMap<mlir::Value, mlir::Value> &addressedObjects) {
-  if (load.getIsVolatile() || load.getIsNontemporal() || load.getAlignment() ||
+  if (load.getIsVolatile() || load.getIsNontemporal() ||
+      (load.getAlignment() &&
+       *load.getAlignment() < naturalAlignment(load.getType())) ||
       load.getSyncScope() || load.getMemOrder() || load.getInvariant())
     return load.emitError("specialized loads are not yet supported");
   auto lvalue =
@@ -294,7 +261,9 @@ lowerStore(cir::StoreOp store, mlir::OpBuilder &builder,
            const llvm::DenseMap<mlir::Value, mlir::Value> &values,
            const llvm::DenseMap<mlir::Value, mlir::Value> &addressedObjects) {
   if (store.getIsVolatile() || store.getIsNontemporal() ||
-      store.getAlignment() || store.getSyncScope() || store.getMemOrder())
+      (store.getAlignment() &&
+       *store.getAlignment() < naturalAlignment(store.getValue().getType())) ||
+      store.getSyncScope() || store.getMemOrder())
     return store.emitError("specialized stores are not yet supported");
   auto value = lookup(store.getValue(), store, values);
   auto lvalue =
@@ -316,8 +285,8 @@ lowerCall(cir::CallOp call, mlir::OpBuilder &builder,
     return call.emitError("indirect calls are not yet supported");
   if (call.getMusttail() || call.getNothrow() ||
       call.getSideEffect() != cir::SideEffect::All ||
-      hasNonEmptyDictionaries(call.getArgAttrs()) ||
-      hasNonEmptyDictionaries(call.getResAttrs()))
+      hasUnsupportedScalarAttributes(call.getArgAttrs()) ||
+      hasUnsupportedScalarAttributes(call.getResAttrs()))
     return call.emitError("call has attributes that are not yet supported");
 
   mlir::OperationState state(call.getLoc(),
@@ -459,6 +428,9 @@ lowerOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
     return lowerLoad(load, builder, values, addressedObjects);
   if (auto call = mlir::dyn_cast<cir::CallOp>(operation))
     return lowerCall(call, builder, values);
+  if (auto result =
+          circc::detail::lowerScalarOperation(operation, builder, values))
+    return *result;
   if (auto branch = mlir::dyn_cast<cir::BrOp>(operation)) {
     llvm::SmallVector<mlir::Value> operands;
     if (mlir::failed(lowerBranchOperands(branch.getDestOperands(), branch,
@@ -550,20 +522,19 @@ mlir::LogicalResult lowerFunction(cir::FuncOp function,
   if (function.getLinkage() != cir::GlobalLinkageKind::ExternalLinkage)
     return function.emitError("only external function linkage is supported");
   if (function.getGlobalVisibility() != cir::VisibilityKind::Default ||
-      function.getDsoLocal() ||
       (function.getSymVisibility() &&
        !(function.isDeclaration() &&
          *function.getSymVisibility() == "private")) ||
-      function.getComdat() || hasNonEmptyDictionaries(function.getArgAttrs()) ||
-      hasNonEmptyDictionaries(function.getResAttrs()) ||
+      function.getComdat() ||
+      hasUnsupportedScalarAttributes(function.getArgAttrs()) ||
+      hasUnsupportedScalarAttributes(function.getResAttrs()) ||
       function.getSideEffect() || function.getGlobalCtorPriority() ||
       function.getGlobalDtorPriority() || function.getFuncInfo())
     return function.emitError("function has visibility, ABI, or metadata "
                               "attributes that are not yet supported");
   if (function.getBuiltin() || function.getCoroutine() ||
-      function.getLambda() || function.getInlineKind() ||
-      function.getAliasee() || function.getPersonality() ||
-      function.getAnnotations())
+      function.getLambda() || function.getAliasee() ||
+      function.getPersonality() || function.getAnnotations())
     return function.emitError("function has attributes that are not yet "
                               "supported");
 
@@ -599,6 +570,11 @@ mlir::LogicalResult lowerFunction(cir::FuncOp function,
 
 mlir::FailureOr<mlir::OwningOpRef<mlir::ModuleOp>>
 lowerToEmitC(mlir::ModuleOp sourceModule, clang::LangStandard::Kind standard) {
+  auto prepared = circc::prepareCIR(sourceModule);
+  if (mlir::failed(prepared))
+    return mlir::failure();
+  sourceModule = **prepared;
+
   clang::LangOptions languageOptions;
   std::vector<std::string> includes;
   clang::LangOptions::setLangDefaults(languageOptions, clang::Language::CXX,

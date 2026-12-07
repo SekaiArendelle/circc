@@ -1,0 +1,258 @@
+# REQUIRES: cir-frontend
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -fclangir -emit-cir %S/Inputs/cpp23-input.cpp -o %t.cir
+# RUN: %circc translate --input=%t.cir --language=c++23 --output=%t.cpp
+# RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+# RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/cpp23-check.cpp -o %t.exe
+# RUN: %t.exe
+
+# CHECK: #include <stdint.h>
+# CHECK-NEXT: uint32_t mix23(uint32_t v1, uint32_t v2) {
+# CHECK-NEXT:   uint32_t v3;
+# CHECK-NEXT:   uint32_t* v4;
+# CHECK-NEXT:   uint32_t v5;
+# CHECK-NEXT:   uint32_t* v6;
+# CHECK-NEXT:   uint32_t v7;
+# CHECK-NEXT:   uint32_t* v8;
+# CHECK-NEXT:   uint32_t v9;
+# CHECK-NEXT:   uint32_t v10;
+# CHECK-NEXT:   uint32_t v11;
+# CHECK-NEXT:   uint32_t v12;
+# CHECK-NEXT:   uint32_t v13;
+# CHECK-NEXT:   uint32_t v14;
+# CHECK-NEXT:   int32_t v15;
+# CHECK-NEXT:   uint32_t v16;
+# CHECK-NEXT:   uint32_t v17;
+# CHECK-NEXT:   uint32_t v18;
+# CHECK-NEXT:   uint32_t v19;
+# CHECK-NEXT:   uint32_t v20;
+# CHECK-NEXT:   uint32_t v21;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v4 = &v3;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v6 = &v5;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v8 = &v7;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   v9 = v3;
+# CHECK-NEXT:   v10 = 3;
+# CHECK-NEXT:   v11 = v9 + v10;
+# CHECK-NEXT:   v12 = v5;
+# CHECK-NEXT:   v13 = v11 * v12;
+# CHECK-NEXT:   v14 = v3;
+# CHECK-NEXT:   v15 = 1;
+# CHECK-NEXT:   v16 = (uint32_t) v15;
+# CHECK-NEXT:   v17 = 31;
+# CHECK-NEXT:   v18 = v16 & v17;
+# CHECK-NEXT:   v19 = v14 >> v18;
+# CHECK-NEXT:   v20 = v13 ^ v19;
+# CHECK-NEXT:   v7 = v20;
+# CHECK-NEXT:   v21 = v7;
+# CHECK-NEXT:   return v21;
+# CHECK-NEXT: }
+# CHECK-NEXT: double scale23(int32_t v1, float v2) {
+# CHECK-NEXT:   int32_t v3;
+# CHECK-NEXT:   int32_t* v4;
+# CHECK-NEXT:   float v5;
+# CHECK-NEXT:   float* v6;
+# CHECK-NEXT:   double v7;
+# CHECK-NEXT:   double* v8;
+# CHECK-NEXT:   int32_t v9;
+# CHECK-NEXT:   double v10;
+# CHECK-NEXT:   float v11;
+# CHECK-NEXT:   double v12;
+# CHECK-NEXT:   double v13;
+# CHECK-NEXT:   double v14;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v4 = &v3;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v6 = &v5;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v8 = &v7;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   v9 = v3;
+# CHECK-NEXT:   v10 = (double) v9;
+# CHECK-NEXT:   v11 = v5;
+# CHECK-NEXT:   v12 = (double) v11;
+# CHECK-NEXT:   v13 = v10 * v12;
+# CHECK-NEXT:   v7 = v13;
+# CHECK-NEXT:   v14 = v7;
+# CHECK-NEXT:   return v14;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t sum23(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t v6;
+# CHECK-NEXT:   int32_t* v7;
+# CHECK-NEXT:   int32_t v8;
+# CHECK-NEXT:   int32_t* v9;
+# CHECK-NEXT:   int32_t v10;
+# CHECK-NEXT:   int32_t v11;
+# CHECK-NEXT:   int32_t v12;
+# CHECK-NEXT:   int32_t v13;
+# CHECK-NEXT:   bool v14;
+# CHECK-NEXT:   int32_t v15;
+# CHECK-NEXT:   int32_t v16;
+# CHECK-NEXT:   bool v17;
+# CHECK-NEXT:   int32_t v18;
+# CHECK-NEXT:   int32_t v19;
+# CHECK-NEXT:   uint32_t v20;
+# CHECK-NEXT:   uint32_t v21;
+# CHECK-NEXT:   uint32_t v22;
+# CHECK-NEXT:   int32_t v23;
+# CHECK-NEXT:   int32_t v24;
+# CHECK-NEXT:   int32_t v25;
+# CHECK-NEXT:   bool v26;
+# CHECK-NEXT:   int32_t v27;
+# CHECK-NEXT:   uint32_t v28;
+# CHECK-NEXT:   uint32_t v29;
+# CHECK-NEXT:   uint32_t v30;
+# CHECK-NEXT:   int32_t v31;
+# CHECK-NEXT:   int32_t v32;
+# CHECK-NEXT:   int32_t v33;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v7 = &v6;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v9 = &v8;
+# CHECK-NEXT:   v4 = v1;
+# CHECK-NEXT:   v10 = 0;
+# CHECK-NEXT:   v8 = v10;
+# CHECK-NEXT:   goto label2;
+# CHECK-NEXT: label2:
+# CHECK-NEXT:   v11 = 0;
+# CHECK-NEXT:   v2 = v11;
+# CHECK-NEXT:   goto label3;
+# CHECK-NEXT: label3:
+# CHECK-NEXT:   v12 = v2;
+# CHECK-NEXT:   v13 = v4;
+# CHECK-NEXT:   v14 = v12 < v13;
+# CHECK-NEXT:   if (v14) {
+# CHECK-NEXT:     goto label4;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label16;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label4:
+# CHECK-NEXT:   goto label5;
+# CHECK-NEXT: label5:
+# CHECK-NEXT:   goto label6;
+# CHECK-NEXT: label6:
+# CHECK-NEXT:   v15 = v2;
+# CHECK-NEXT:   v16 = 2;
+# CHECK-NEXT:   v17 = v15 == v16;
+# CHECK-NEXT:   if (v17) {
+# CHECK-NEXT:     goto label7;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label8;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label7:
+# CHECK-NEXT:   goto label15;
+# CHECK-NEXT: label8:
+# CHECK-NEXT:   goto label9;
+# CHECK-NEXT: label9:
+# CHECK-NEXT:   v18 = v2;
+# CHECK-NEXT:   v19 = v8;
+# CHECK-NEXT:   v20 = (uint32_t) v19;
+# CHECK-NEXT:   v21 = (uint32_t) v18;
+# CHECK-NEXT:   v22 = v20 + v21;
+# CHECK-NEXT:   v23 = v22 <= 2147483647 ? (int32_t) v22 : -1 - (int32_t) ((uint32_t) (~v22));
+# CHECK-NEXT:   v8 = v23;
+# CHECK-NEXT:   goto label10;
+# CHECK-NEXT: label10:
+# CHECK-NEXT:   v24 = v8;
+# CHECK-NEXT:   v25 = 20;
+# CHECK-NEXT:   v26 = v24 > v25;
+# CHECK-NEXT:   if (v26) {
+# CHECK-NEXT:     goto label11;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label12;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label11:
+# CHECK-NEXT:   goto label16;
+# CHECK-NEXT: label12:
+# CHECK-NEXT:   goto label13;
+# CHECK-NEXT: label13:
+# CHECK-NEXT:   goto label14;
+# CHECK-NEXT: label14:
+# CHECK-NEXT:   goto label15;
+# CHECK-NEXT: label15:
+# CHECK-NEXT:   v27 = v2;
+# CHECK-NEXT:   v28 = (uint32_t) v27;
+# CHECK-NEXT:   v29 = 1;
+# CHECK-NEXT:   v30 = v28 + v29;
+# CHECK-NEXT:   v31 = v30 <= 2147483647 ? (int32_t) v30 : -1 - (int32_t) ((uint32_t) (~v30));
+# CHECK-NEXT:   v2 = v31;
+# CHECK-NEXT:   goto label3;
+# CHECK-NEXT: label16:
+# CHECK-NEXT:   goto label17;
+# CHECK-NEXT: label17:
+# CHECK-NEXT:   v32 = v8;
+# CHECK-NEXT:   v6 = v32;
+# CHECK-NEXT:   v33 = v6;
+# CHECK-NEXT:   return v33;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t folded23(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t v6;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   uint32_t v8;
+# CHECK-NEXT:   uint32_t v9;
+# CHECK-NEXT:   uint32_t v10;
+# CHECK-NEXT:   int32_t v11;
+# CHECK-NEXT:   int32_t v12;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   v6 = 45;
+# CHECK-NEXT:   goto label2;
+# CHECK-NEXT: label2:
+# CHECK-NEXT:   v7 = v2;
+# CHECK-NEXT:   v8 = (uint32_t) v7;
+# CHECK-NEXT:   v9 = (uint32_t) v6;
+# CHECK-NEXT:   v10 = v8 + v9;
+# CHECK-NEXT:   v11 = v10 <= 2147483647 ? (int32_t) v10 : -1 - (int32_t) ((uint32_t) (~v10));
+# CHECK-NEXT:   v4 = v11;
+# CHECK-NEXT:   v12 = v4;
+# CHECK-NEXT:   return v12;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t runtime23(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t v6;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   uint32_t v8;
+# CHECK-NEXT:   uint32_t v9;
+# CHECK-NEXT:   uint32_t v10;
+# CHECK-NEXT:   int32_t v11;
+# CHECK-NEXT:   int32_t v12;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   goto label2;
+# CHECK-NEXT: label2:
+# CHECK-NEXT:   v6 = v2;
+# CHECK-NEXT:   v7 = 1;
+# CHECK-NEXT:   v8 = (uint32_t) v6;
+# CHECK-NEXT:   v9 = (uint32_t) v7;
+# CHECK-NEXT:   v10 = v8 + v9;
+# CHECK-NEXT:   v11 = v10 <= 2147483647 ? (int32_t) v10 : -1 - (int32_t) ((uint32_t) (~v10));
+# CHECK-NEXT:   v4 = v11;
+# CHECK-NEXT:   v12 = v4;
+# CHECK-NEXT:   return v12;
+# CHECK-NEXT: }
+# CHECK-NOT: {{.}}

@@ -2,6 +2,9 @@ set(LLVM_LINK_COMPONENTS Support)
 
 add_llvm_library(CIRCCToCpp STATIC BUILDTREE_ONLY
   CIRToCpp.cpp
+  PrepareCIR.cpp
+  ScalarOps.cpp
+  TypeConversion.cpp
 )
 
 target_compile_features(CIRCCToCpp PUBLIC cxx_std_23)
@@ -20,7 +23,9 @@ target_link_libraries(CIRCCToCpp
   MLIRSupport
   PRIVATE
   MLIRCIR
+  MLIRCIRTransforms
   MLIREmitCDialect
+  MLIRPass
   MLIRControlFlowDialect
   MLIRTargetCpp
 )

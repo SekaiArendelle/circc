@@ -1,0 +1,22 @@
+# RUN: echo 'module { cir.func @f(%a: !cir.int<s, 32>) -> !cir.int<s, 32> { %r = cir.add sat %a, %a : !cir.int<s, 32> cir.return %r : !cir.int<s, 32> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SAT
+# RUN: echo 'module { cir.func @f(%a: !cir.int<u, 16>) -> !cir.int<u, 16> { %r = cir.sub sat %a, %a : !cir.int<u, 16> cir.return %r : !cir.int<u, 16> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SAT
+# RUN: echo 'module { cir.func @f(%a: !cir.double) -> !cir.bool { %r = cir.cmp one %a, %a : !cir.double cir.return %r : !cir.bool } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NAN
+# RUN: echo 'module { cir.func @f(%a: !cir.float) -> !cir.bool { %r = cir.cmp uno %a, %a : !cir.float cir.return %r : !cir.bool } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NAN
+# RUN: echo 'module { cir.func @f(%a: !cir.ptr<!cir.int<s, 32>>) -> !cir.bool { %r = cir.cmp lt %a, %a : !cir.ptr<!cir.int<s, 32>> cir.return %r : !cir.bool } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=POINTER-CMP
+# RUN: echo 'module { cir.func @f(%a: !cir.float) -> !cir.int<u, 32> { %r = cir.cast bitcast %a : !cir.float -> !cir.int<u, 32> cir.return %r : !cir.int<u, 32> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CAST
+# RUN: echo 'module { cir.func @f(%a: !cir.ptr<!cir.int<s, 32>>) -> !cir.int<u, 64> { %r = cir.cast bitcast %a : !cir.ptr<!cir.int<s, 32>> -> !cir.int<u, 64> cir.return %r : !cir.int<u, 64> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CAST
+# RUN: echo 'module { cir.func @f(%a: !cir.ptr<!cir.int<s, 32>>) -> !cir.ptr<!cir.float> { %r = cir.cast bitcast %a : !cir.ptr<!cir.int<s, 32>> -> !cir.ptr<!cir.float> cir.return %r : !cir.ptr<!cir.float> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CAST
+# RUN: echo 'module { cir.func @f(%a: !cir.int<u, 64>) -> !cir.ptr<!cir.int<s, 32>> { %r = cir.cast int_to_ptr %a : !cir.int<u, 64> -> !cir.ptr<!cir.int<s, 32>> cir.return %r : !cir.ptr<!cir.int<s, 32>> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CAST
+# RUN: echo 'module { cir.func @f(%a: !cir.ptr<!cir.int<s, 32>>) -> !cir.int<u, 64> { %r = cir.cast ptr_to_int %a : !cir.ptr<!cir.int<s, 32>> -> !cir.int<u, 64> cir.return %r : !cir.int<u, 64> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CAST
+# RUN: echo 'module { cir.func @f(%a: !cir.int<s, 32>, %n: !cir.int<u, 32>) -> !cir.int<s, 16> { %r = cir.shift(left, %a : !cir.int<s, 32>, %n : !cir.int<u, 32>) -> !cir.int<s, 16> cir.return %r : !cir.int<s, 16> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=SHIFT
+# RUN: echo 'module { cir.func @f(%a: !cir.vector<2 x !cir.int<s, 32>>) -> !cir.vector<2 x !cir.int<s, 32>> { %r = cir.add %a, %a : !cir.vector<2 x !cir.int<s, 32>> cir.return %r : !cir.vector<2 x !cir.int<s, 32>> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VECTOR
+# RUN: echo 'module { cir.func @f(%a: !cir.int<s, 128>) -> !cir.int<s, 128> { %r = cir.inc %a : !cir.int<s, 128> cir.return %r : !cir.int<s, 128> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTEGER
+# RUN: echo 'module { cir.func @f(%a: !cir.int<u, 32, bitint>) -> !cir.int<u, 32, bitint> { %r = cir.mul %a, %a : !cir.int<u, 32, bitint> cir.return %r : !cir.int<u, 32, bitint> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTEGER
+
+# SAT: error: saturated integer arithmetic is not yet supported
+# NAN: error: ordered/unordered floating comparisons are not yet supported
+# POINTER-CMP: error: ordered pointer comparisons are not yet supported
+# CAST: error: unsupported scalar cast kind for C++ translation:
+# SHIFT: error: scalar shift input and result types must match
+# VECTOR: error: unsupported CIR type for C++ translation:
+# INTEGER: error: only fundamental 8-, 16-, 32-, and 64-bit CIR integer types are supported

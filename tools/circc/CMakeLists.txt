@@ -8,7 +8,9 @@ target_compile_definitions(circc PRIVATE CIRCC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(circc PRIVATE
   CIRCCToCpp
   MLIRCIR
+  MLIRDLTIDialect
   MLIREmitCDialect
+  MLIRLLVMDialect
   MLIRParser
 )
 

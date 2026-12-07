@@ -10,6 +10,10 @@
 
 namespace circc {
 
+// Translate a borrowed, verified CIR module. Preparation operates on a clone;
+// sourceModule remains unchanged on both success and failure. Its context must
+// outlive the translation. The output is source, without an ABI preservation
+// guarantee across targets or language linkage modes.
 mlir::LogicalResult translateToCpp(mlir::ModuleOp sourceModule,
                                    llvm::raw_ostream &output,
                                    clang::LangStandard::Kind standard);

@@ -1,0 +1,480 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -O2 %t.cpp %S/Inputs/scalar-poison-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/scalar-poison-check.cpp -o %t.exe
+// RUN: %t.exe
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+
+!i8 = !cir.int<s, 8>
+!i32 = !cir.int<s, 32>
+!i64 = !cir.int<s, 64>
+!u8 = !cir.int<u, 8>
+!u32 = !cir.int<u, 32>
+!u64 = !cir.int<u, 64>
+!f32 = !cir.float
+!f64 = !cir.double
+!b = !cir.bool
+module {
+  // A poison result is computed before the branch, but only used on valid
+  // inputs. Translation must not introduce immediate C++ undefined behavior.
+  cir.func @scalar_poison_f32_i8(%value: !f32, %fallback: !i8) -> !i8 {
+    %converted = cir.cast float_to_int %value : !f32 -> !i8
+    %lower = cir.const #cir.fp<-1.290000e+02> : !f32
+    %upper = cir.const #cir.fp<1.280000e+02> : !f32
+    %above = cir.cmp gt %value, %lower : !f32
+    %below = cir.cmp lt %value, %upper : !f32
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !i8
+  ^invalid:
+    cir.return %fallback : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_poison_f32_i8(float v1, int8_t v2) {
+// CHECK-NEXT:   int8_t v3;
+// CHECK-NEXT:   float v4;
+// CHECK-NEXT:   float v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.290000000e+02f && v1 < 1.280000000e+02f ? (int8_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.290000000e+02f;
+// CHECK-NEXT:   v5 = 1.280000000e+02f;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f32_u8(%value: !f32, %fallback: !u8) -> !u8 {
+    %converted = cir.cast float_to_int %value : !f32 -> !u8
+    %lower = cir.const #cir.fp<-1.000000e+00> : !f32
+    %upper = cir.const #cir.fp<2.560000e+02> : !f32
+    %above = cir.cmp gt %value, %lower : !f32
+    %below = cir.cmp lt %value, %upper : !f32
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !u8
+  ^invalid:
+    cir.return %fallback : !u8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint8_t scalar_poison_f32_u8(float v1, uint8_t v2) {
+// CHECK-NEXT:   uint8_t v3;
+// CHECK-NEXT:   float v4;
+// CHECK-NEXT:   float v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.000000000e+00f && v1 < 2.560000000e+02f ? (uint8_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.000000000e+00f;
+// CHECK-NEXT:   v5 = 2.560000000e+02f;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f32_i64(%value: !f32, %fallback: !i64) -> !i64 {
+    %converted = cir.cast float_to_int %value : !f32 -> !i64
+    %lower = cir.const #cir.fp<-9.223372036854775808e+18> : !f32
+    %upper = cir.const #cir.fp<9.223372036854775808e+18> : !f32
+    %above = cir.cmp ge %value, %lower : !f32
+    %below = cir.cmp lt %value, %upper : !f32
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !i64
+  ^invalid:
+    cir.return %fallback : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_poison_f32_i64(float v1, int64_t v2) {
+// CHECK-NEXT:   int64_t v3;
+// CHECK-NEXT:   float v4;
+// CHECK-NEXT:   float v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 >= -9.223372030e+18f && v1 < 9.223372030e+18f ? (int64_t) v1 : 0;
+// CHECK-NEXT:   v4 = -9.223372030e+18f;
+// CHECK-NEXT:   v5 = 9.223372030e+18f;
+// CHECK-NEXT:   v6 = v1 >= v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f32_u64(%value: !f32, %fallback: !u64) -> !u64 {
+    %converted = cir.cast float_to_int %value : !f32 -> !u64
+    %lower = cir.const #cir.fp<-1.000000e+00> : !f32
+    %upper = cir.const #cir.fp<1.8446744073709551616e+19> : !f32
+    %above = cir.cmp gt %value, %lower : !f32
+    %below = cir.cmp lt %value, %upper : !f32
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !u64
+  ^invalid:
+    cir.return %fallback : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_poison_f32_u64(float v1, uint64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   float v4;
+// CHECK-NEXT:   float v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.000000000e+00f && v1 < 1.844674410e+19f ? (uint64_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.000000000e+00f;
+// CHECK-NEXT:   v5 = 1.844674410e+19f;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f64_i8(%value: !f64, %fallback: !i8) -> !i8 {
+    %converted = cir.cast float_to_int %value : !f64 -> !i8
+    %lower = cir.const #cir.fp<-1.290000e+02> : !f64
+    %upper = cir.const #cir.fp<1.280000e+02> : !f64
+    %above = cir.cmp gt %value, %lower : !f64
+    %below = cir.cmp lt %value, %upper : !f64
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !i8
+  ^invalid:
+    cir.return %fallback : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_poison_f64_i8(double v1, int8_t v2) {
+// CHECK-NEXT:   int8_t v3;
+// CHECK-NEXT:   double v4;
+// CHECK-NEXT:   double v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.29000000000000000e+02 && v1 < 1.28000000000000000e+02 ? (int8_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.29000000000000000e+02;
+// CHECK-NEXT:   v5 = 1.28000000000000000e+02;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f64_u8(%value: !f64, %fallback: !u8) -> !u8 {
+    %converted = cir.cast float_to_int %value : !f64 -> !u8
+    %lower = cir.const #cir.fp<-1.000000e+00> : !f64
+    %upper = cir.const #cir.fp<2.560000e+02> : !f64
+    %above = cir.cmp gt %value, %lower : !f64
+    %below = cir.cmp lt %value, %upper : !f64
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !u8
+  ^invalid:
+    cir.return %fallback : !u8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint8_t scalar_poison_f64_u8(double v1, uint8_t v2) {
+// CHECK-NEXT:   uint8_t v3;
+// CHECK-NEXT:   double v4;
+// CHECK-NEXT:   double v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.00000000000000000e+00 && v1 < 2.56000000000000000e+02 ? (uint8_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.00000000000000000e+00;
+// CHECK-NEXT:   v5 = 2.56000000000000000e+02;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f64_i64(%value: !f64, %fallback: !i64) -> !i64 {
+    %converted = cir.cast float_to_int %value : !f64 -> !i64
+    %lower = cir.const #cir.fp<-9.223372036854775808e+18> : !f64
+    %upper = cir.const #cir.fp<9.223372036854775808e+18> : !f64
+    %above = cir.cmp ge %value, %lower : !f64
+    %below = cir.cmp lt %value, %upper : !f64
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !i64
+  ^invalid:
+    cir.return %fallback : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_poison_f64_i64(double v1, int64_t v2) {
+// CHECK-NEXT:   int64_t v3;
+// CHECK-NEXT:   double v4;
+// CHECK-NEXT:   double v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 >= -9.22337203685477580e+18 && v1 < 9.22337203685477580e+18 ? (int64_t) v1 : 0;
+// CHECK-NEXT:   v4 = -9.22337203685477580e+18;
+// CHECK-NEXT:   v5 = 9.22337203685477580e+18;
+// CHECK-NEXT:   v6 = v1 >= v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_f64_u64(%value: !f64, %fallback: !u64) -> !u64 {
+    %converted = cir.cast float_to_int %value : !f64 -> !u64
+    %lower = cir.const #cir.fp<-1.000000e+00> : !f64
+    %upper = cir.const #cir.fp<1.8446744073709551616e+19> : !f64
+    %above = cir.cmp gt %value, %lower : !f64
+    %below = cir.cmp lt %value, %upper : !f64
+    %valid = cir.and %above, %below : !b
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %converted : !u64
+  ^invalid:
+    cir.return %fallback : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_poison_f64_u64(double v1, uint64_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   double v4;
+// CHECK-NEXT:   double v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   bool v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v3 = v1 > -1.00000000000000000e+00 && v1 < 1.84467440737095520e+19 ? (uint64_t) v1 : 0;
+// CHECK-NEXT:   v4 = -1.00000000000000000e+00;
+// CHECK-NEXT:   v5 = 1.84467440737095520e+19;
+// CHECK-NEXT:   v6 = v1 > v4;
+// CHECK-NEXT:   v7 = v1 < v5;
+// CHECK-NEXT:   v8 = v6 & v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_shl_i32(%value: !i32, %amount: !u64, %fallback: !i32) -> !i32 {
+    %shifted = cir.shift(left, %value : !i32, %amount : !u64) -> !i32
+    %width = cir.const #cir.int<32> : !u64
+    %valid = cir.cmp lt %amount, %width : !u64
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %shifted : !i32
+  ^invalid:
+    cir.return %fallback : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_poison_shl_i32(int32_t v1, uint64_t v2, int32_t v3) {
+// CHECK-NEXT:   uint32_t v4;
+// CHECK-NEXT:   uint32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   uint32_t v7;
+// CHECK-NEXT:   uint32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   bool v11;
+// CHECK-NEXT:   v4 = (uint32_t) v2;
+// CHECK-NEXT:   v5 = 31;
+// CHECK-NEXT:   v6 = v4 & v5;
+// CHECK-NEXT:   v7 = (uint32_t) v1;
+// CHECK-NEXT:   v8 = v7 << v6;
+// CHECK-NEXT:   v9 = v8 <= 2147483647 ? (int32_t) v8 : -1 - (int32_t) ((uint32_t) (~v8));
+// CHECK-NEXT:   v10 = 32;
+// CHECK-NEXT:   v11 = v2 < v10;
+// CHECK-NEXT:   if (v11) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v9;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_shr_i64(%value: !i64, %amount: !u64, %fallback: !i64) -> !i64 {
+    %shifted = cir.shift(right, %value : !i64, %amount : !u64) -> !i64
+    %width = cir.const #cir.int<64> : !u64
+    %valid = cir.cmp lt %amount, %width : !u64
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %shifted : !i64
+  ^invalid:
+    cir.return %fallback : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_poison_shr_i64(int64_t v1, uint64_t v2, int64_t v3) {
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   int64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   bool v8;
+// CHECK-NEXT:   v4 = 63;
+// CHECK-NEXT:   v5 = v2 & v4;
+// CHECK-NEXT:   v6 = v1 < 0 ? -1 - (int64_t) ((uint64_t) (-1 - v1) >> v5) : (int64_t) ((uint64_t) v1 >> v5);
+// CHECK-NEXT:   v7 = 64;
+// CHECK-NEXT:   v8 = v2 < v7;
+// CHECK-NEXT:   if (v8) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_shr_u32(%value: !u32, %amount: !u64, %fallback: !u32) -> !u32 {
+    %shifted = cir.shift(right, %value : !u32, %amount : !u64) -> !u32
+    %width = cir.const #cir.int<32> : !u64
+    %valid = cir.cmp lt %amount, %width : !u64
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %shifted : !u32
+  ^invalid:
+    cir.return %fallback : !u32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint32_t scalar_poison_shr_u32(uint32_t v1, uint64_t v2, uint32_t v3) {
+// CHECK-NEXT:   uint32_t v4;
+// CHECK-NEXT:   uint32_t v5;
+// CHECK-NEXT:   uint32_t v6;
+// CHECK-NEXT:   uint32_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   bool v9;
+// CHECK-NEXT:   v4 = (uint32_t) v2;
+// CHECK-NEXT:   v5 = 31;
+// CHECK-NEXT:   v6 = v4 & v5;
+// CHECK-NEXT:   v7 = v1 >> v6;
+// CHECK-NEXT:   v8 = 32;
+// CHECK-NEXT:   v9 = v2 < v8;
+// CHECK-NEXT:   if (v9) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_poison_shl_i8(%value: !i8, %amount: !u32, %fallback: !i8) -> !i8 {
+    %shifted = cir.shift(left, %value : !i8, %amount : !u32) -> !i8
+    %count = cir.cast integral %amount : !u32 -> !u8
+    %width = cir.const #cir.int<8> : !u8
+    %valid = cir.cmp lt %count, %width : !u8
+    cir.brcond %valid ^valid, ^invalid
+  ^valid:
+    cir.return %shifted : !i8
+  ^invalid:
+    cir.return %fallback : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_poison_shl_i8(int8_t v1, uint32_t v2, int8_t v3) {
+// CHECK-NEXT:   uint8_t v4;
+// CHECK-NEXT:   uint8_t v5;
+// CHECK-NEXT:   uint8_t v6;
+// CHECK-NEXT:   uint32_t v7;
+// CHECK-NEXT:   uint32_t v8;
+// CHECK-NEXT:   uint8_t v9;
+// CHECK-NEXT:   int8_t v10;
+// CHECK-NEXT:   uint8_t v11;
+// CHECK-NEXT:   uint8_t v12;
+// CHECK-NEXT:   bool v13;
+// CHECK-NEXT:   v4 = (uint8_t) v2;
+// CHECK-NEXT:   v5 = 7;
+// CHECK-NEXT:   v6 = v4 & v5;
+// CHECK-NEXT:   v7 = (uint32_t) v1;
+// CHECK-NEXT:   v8 = v7 << v6;
+// CHECK-NEXT:   v9 = (uint8_t) v8;
+// CHECK-NEXT:   v10 = v9 <= 127 ? (int8_t) v9 : -1 - (int8_t) ((uint8_t) (~v9));
+// CHECK-NEXT:   v11 = (uint8_t) v2;
+// CHECK-NEXT:   v12 = 8;
+// CHECK-NEXT:   v13 = v11 < v12;
+// CHECK-NEXT:   if (v13) {
+// CHECK-NEXT:     goto label2;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

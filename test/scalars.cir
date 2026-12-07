@@ -1,0 +1,1004 @@
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++17 -O2 %t.cpp %S/Inputs/scalars-check.cpp -o %t.exe
+// RUN: %t.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp
+// RUN: FileCheck %s --match-full-lines --input-file=%t.cpp
+// RUN: %clangxx -std=c++23 -O2 %t.cpp %S/Inputs/scalars-check.cpp -o %t.exe
+// RUN: %t.exe
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+
+!i8 = !cir.int<s, 8>
+!i16 = !cir.int<s, 16>
+!i32 = !cir.int<s, 32>
+!i64 = !cir.int<s, 64>
+!u8 = !cir.int<u, 8>
+!u16 = !cir.int<u, 16>
+!u32 = !cir.int<u, 32>
+!u64 = !cir.int<u, 64>
+!f32 = !cir.float
+!f64 = !cir.double
+!b = !cir.bool
+!p = !cir.ptr<!i32>
+module {
+  cir.func private @scalar_tick() -> !i32
+// CHECK-NEXT: int32_t scalar_tick();
+
+  cir.func @scalar_add_i8(%a: !i8, %b: !i8) -> !i8 {
+    %r = cir.add %a, %b : !i8
+    cir.return %r : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_add_i8(int8_t v1, int8_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 + v4;
+// CHECK-NEXT:   uint8_t v6 = (uint8_t) v5;
+// CHECK-NEXT:   int8_t v7 = v6 <= 127 ? (int8_t) v6 : -1 - (int8_t) ((uint8_t) (~v6));
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @scalar_add_i16(%a: !i16, %b: !i16) -> !i16 {
+    %r = cir.add %a, %b : !i16
+    cir.return %r : !i16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int16_t scalar_add_i16(int16_t v1, int16_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 + v4;
+// CHECK-NEXT:   uint16_t v6 = (uint16_t) v5;
+// CHECK-NEXT:   int16_t v7 = v6 <= 32767 ? (int16_t) v6 : -1 - (int16_t) ((uint16_t) (~v6));
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @scalar_add_i32(%a: !i32, %b: !i32) -> !i32 {
+    %r = cir.add %a, %b : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_add_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 + v4;
+// CHECK-NEXT:   int32_t v6 = v5 <= 2147483647 ? (int32_t) v5 : -1 - (int32_t) ((uint32_t) (~v5));
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_add_i64(%a: !i64, %b: !i64) -> !i64 {
+    %r = cir.add %a, %b : !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_add_i64(int64_t v1, int64_t v2) {
+// CHECK-NEXT:   uint64_t v3 = (uint64_t) v1;
+// CHECK-NEXT:   uint64_t v4 = (uint64_t) v2;
+// CHECK-NEXT:   uint64_t v5 = v3 + v4;
+// CHECK-NEXT:   int64_t v6 = v5 <= 9223372036854775807 ? (int64_t) v5 : -1 - (int64_t) ((uint64_t) (~v5));
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_sub_i32(%a: !i32, %b: !i32) -> !i32 {
+    %r = cir.sub %a, %b : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_sub_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 - v4;
+// CHECK-NEXT:   int32_t v6 = v5 <= 2147483647 ? (int32_t) v5 : -1 - (int32_t) ((uint32_t) (~v5));
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_mul_i16(%a: !i16, %b: !i16) -> !i16 {
+    %r = cir.mul %a, %b : !i16
+    cir.return %r : !i16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int16_t scalar_mul_i16(int16_t v1, int16_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 * v4;
+// CHECK-NEXT:   uint16_t v6 = (uint16_t) v5;
+// CHECK-NEXT:   int16_t v7 = v6 <= 32767 ? (int16_t) v6 : -1 - (int16_t) ((uint16_t) (~v6));
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @scalar_mul_i32(%a: !i32, %b: !i32) -> !i32 {
+    %r = cir.mul %a, %b : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_mul_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 * v4;
+// CHECK-NEXT:   int32_t v6 = v5 <= 2147483647 ? (int32_t) v5 : -1 - (int32_t) ((uint32_t) (~v5));
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_add_u16(%a: !u16, %b: !u16) -> !u16 {
+    %r = cir.add %a, %b : !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_add_u16(uint16_t v1, uint16_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 + v4;
+// CHECK-NEXT:   uint16_t v6 = (uint16_t) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_sub_u16(%a: !u16, %b: !u16) -> !u16 {
+    %r = cir.sub %a, %b : !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_sub_u16(uint16_t v1, uint16_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 - v4;
+// CHECK-NEXT:   uint16_t v6 = (uint16_t) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_mul_u16(%a: !u16, %b: !u16) -> !u16 {
+    %r = cir.mul %a, %b : !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_mul_u16(uint16_t v1, uint16_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 * v4;
+// CHECK-NEXT:   uint16_t v6 = (uint16_t) v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_mul_u64(%a: !u64, %b: !u64) -> !u64 {
+    %r = cir.mul %a, %b : !u64
+    cir.return %r : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_mul_u64(uint64_t v1, uint64_t v2) {
+// CHECK-NEXT:   uint64_t v3 = v1 * v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_inc_i32(%a: !i32) -> !i32 {
+    %r = cir.inc %a : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_inc_i32(int32_t v1) {
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = 1;
+// CHECK-NEXT:   uint32_t v4 = v2 + v3;
+// CHECK-NEXT:   int32_t v5 = v4 <= 2147483647 ? (int32_t) v4 : -1 - (int32_t) ((uint32_t) (~v4));
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: }
+
+  cir.func @scalar_dec_i32(%a: !i32) -> !i32 {
+    %r = cir.dec %a : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_dec_i32(int32_t v1) {
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = 1;
+// CHECK-NEXT:   uint32_t v4 = v2 - v3;
+// CHECK-NEXT:   int32_t v5 = v4 <= 2147483647 ? (int32_t) v4 : -1 - (int32_t) ((uint32_t) (~v4));
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: }
+
+  cir.func @scalar_minus_i32(%a: !i32) -> !i32 {
+    %r = cir.minus %a : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_minus_i32(int32_t v1) {
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = -v2;
+// CHECK-NEXT:   int32_t v4 = v3 <= 2147483647 ? (int32_t) v3 : -1 - (int32_t) ((uint32_t) (~v3));
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+
+  cir.func @scalar_minus_i64(%a: !i64) -> !i64 {
+    %r = cir.minus %a : !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_minus_i64(int64_t v1) {
+// CHECK-NEXT:   uint64_t v2 = (uint64_t) v1;
+// CHECK-NEXT:   uint64_t v3 = -v2;
+// CHECK-NEXT:   int64_t v4 = v3 <= 9223372036854775807 ? (int64_t) v3 : -1 - (int64_t) ((uint64_t) (~v3));
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+
+  cir.func @scalar_not_u16(%a: !u16) -> !u16 {
+    %r = cir.not %a : !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_not_u16(uint16_t v1) {
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = ~v2;
+// CHECK-NEXT:   uint16_t v4 = (uint16_t) v3;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+
+  cir.func @scalar_flags(%a: !i32, %b: !i32) -> !i32 {
+    %sum = cir.add nsw nuw %a, %b : !i32
+    %difference = cir.sub nsw nuw %sum, %b : !i32
+    %product = cir.mul nsw nuw %difference, %b : !i32
+    %next = cir.inc nsw %product : !i32
+    %previous = cir.dec nsw %next : !i32
+    %r = cir.minus nsw %previous : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_flags(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v5 = v3 + v4;
+// CHECK-NEXT:   int32_t v6 = v5 <= 2147483647 ? (int32_t) v5 : -1 - (int32_t) ((uint32_t) (~v5));
+// CHECK-NEXT:   uint32_t v7 = (uint32_t) v6;
+// CHECK-NEXT:   uint32_t v8 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v9 = v7 - v8;
+// CHECK-NEXT:   int32_t v10 = v9 <= 2147483647 ? (int32_t) v9 : -1 - (int32_t) ((uint32_t) (~v9));
+// CHECK-NEXT:   uint32_t v11 = (uint32_t) v10;
+// CHECK-NEXT:   uint32_t v12 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v13 = v11 * v12;
+// CHECK-NEXT:   int32_t v14 = v13 <= 2147483647 ? (int32_t) v13 : -1 - (int32_t) ((uint32_t) (~v13));
+// CHECK-NEXT:   uint32_t v15 = (uint32_t) v14;
+// CHECK-NEXT:   uint32_t v16 = 1;
+// CHECK-NEXT:   uint32_t v17 = v15 + v16;
+// CHECK-NEXT:   int32_t v18 = v17 <= 2147483647 ? (int32_t) v17 : -1 - (int32_t) ((uint32_t) (~v17));
+// CHECK-NEXT:   uint32_t v19 = (uint32_t) v18;
+// CHECK-NEXT:   uint32_t v20 = 1;
+// CHECK-NEXT:   uint32_t v21 = v19 - v20;
+// CHECK-NEXT:   int32_t v22 = v21 <= 2147483647 ? (int32_t) v21 : -1 - (int32_t) ((uint32_t) (~v21));
+// CHECK-NEXT:   uint32_t v23 = (uint32_t) v22;
+// CHECK-NEXT:   uint32_t v24 = -v23;
+// CHECK-NEXT:   int32_t v25 = v24 <= 2147483647 ? (int32_t) v24 : -1 - (int32_t) ((uint32_t) (~v24));
+// CHECK-NEXT:   return v25;
+// CHECK-NEXT: }
+
+  cir.func @scalar_div_i32(%a: !i32, %b: !i32) -> !i32 {
+    %r = cir.div %a, %b : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_div_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3 = v1 / v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_rem_i32(%a: !i32, %b: !i32) -> !i32 {
+    %r = cir.rem %a, %b : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_rem_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3 = v1 % v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_div_u32(%a: !u32, %b: !u32) -> !u32 {
+    %r = cir.div %a, %b : !u32
+    cir.return %r : !u32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint32_t scalar_div_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = v1 / v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_rem_u32(%a: !u32, %b: !u32) -> !u32 {
+    %r = cir.rem %a, %b : !u32
+    cir.return %r : !u32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint32_t scalar_rem_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = v1 % v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_bits(%a: !i32, %b: !i32, %c: !i32) -> !i32 {
+    %and = cir.and %a, %b : !i32
+    %or = cir.or %and, %c : !i32
+    %xor = cir.xor %or, %b : !i32
+    %r = cir.not %xor : !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_bits(int32_t v1, int32_t v2, int32_t v3) {
+// CHECK-NEXT:   int32_t v4 = v1 & v2;
+// CHECK-NEXT:   int32_t v5 = v4 | v3;
+// CHECK-NEXT:   int32_t v6 = v5 ^ v2;
+// CHECK-NEXT:   uint32_t v7 = (uint32_t) v6;
+// CHECK-NEXT:   uint32_t v8 = ~v7;
+// CHECK-NEXT:   int32_t v9 = v8 <= 2147483647 ? (int32_t) v8 : -1 - (int32_t) ((uint32_t) (~v8));
+// CHECK-NEXT:   return v9;
+// CHECK-NEXT: }
+
+  cir.func @scalar_bool_and(%a: !b, %b: !b) -> !b {
+    %r = cir.and %a, %b : !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_bool_and(bool v1, bool v2) {
+// CHECK-NEXT:   bool v3 = v1 & v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_bool_or(%a: !b, %b: !b) -> !b {
+    %r = cir.or %a, %b : !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_bool_or(bool v1, bool v2) {
+// CHECK-NEXT:   bool v3 = v1 | v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_bool_xor(%a: !b, %b: !b) -> !b {
+    %r = cir.xor %a, %b : !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_bool_xor(bool v1, bool v2) {
+// CHECK-NEXT:   bool v3 = v1 ^ v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_bool_not(%a: !b) -> !b {
+    %r = cir.not %a : !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_bool_not(bool v1) {
+// CHECK-NEXT:   bool v2 = !v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_float_f32(%a: !f32, %b: !f32, %c: !f32) -> !f32 {
+    %sum = cir.fadd %a, %b : !f32
+    %difference = cir.fsub %sum, %c : !f32
+    %product = cir.fmul %difference, %b : !f32
+    %quotient = cir.fdiv %product, %c : !f32
+    %r = cir.fneg %quotient : !f32
+    cir.return %r : !f32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float scalar_float_f32(float v1, float v2, float v3) {
+// CHECK-NEXT:   float v4 = v1 + v2;
+// CHECK-NEXT:   float v5 = v4 - v3;
+// CHECK-NEXT:   float v6 = v5 * v2;
+// CHECK-NEXT:   float v7 = v6 / v3;
+// CHECK-NEXT:   float v8 = -v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @scalar_float_f64(%a: !f64, %b: !f64, %c: !f64) -> !f64 {
+    %sum = cir.fadd %a, %b : !f64
+    %difference = cir.fsub %sum, %c : !f64
+    %product = cir.fmul %difference, %b : !f64
+    %quotient = cir.fdiv %product, %c : !f64
+    %r = cir.fneg %quotient : !f64
+    cir.return %r : !f64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double scalar_float_f64(double v1, double v2, double v3) {
+// CHECK-NEXT:   double v4 = v1 + v2;
+// CHECK-NEXT:   double v5 = v4 - v3;
+// CHECK-NEXT:   double v6 = v5 * v2;
+// CHECK-NEXT:   double v7 = v6 / v3;
+// CHECK-NEXT:   double v8 = -v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @scalar_eq_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp eq %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_eq_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 == v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ne_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp ne %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ne_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 != v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_lt_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp lt %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_lt_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 < v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_le_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp le %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_le_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 <= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_gt_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp gt %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_gt_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 > v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ge_i32(%a: !i32, %b: !i32) -> !b {
+    %r = cir.cmp ge %a, %b : !i32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ge_i32(int32_t v1, int32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 >= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_eq_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp eq %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_eq_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 == v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ne_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp ne %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ne_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 != v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_lt_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp lt %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_lt_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 < v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_le_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp le %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_le_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 <= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_gt_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp gt %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_gt_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 > v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ge_f64(%a: !f64, %b: !f64) -> !b {
+    %r = cir.cmp ge %a, %b : !f64
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ge_f64(double v1, double v2) {
+// CHECK-NEXT:   bool v3 = v1 >= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_lt_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp lt %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_lt_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 < v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_eq_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp eq %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_eq_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 == v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ne_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp ne %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ne_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 != v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_le_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp le %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_le_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 <= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_gt_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp gt %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_gt_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 > v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_ge_u32(%a: !u32, %b: !u32) -> !b {
+    %r = cir.cmp ge %a, %b : !u32
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_ge_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   bool v3 = v1 >= v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_eq_p(%a: !p, %b: !p) -> !b {
+    %r = cir.cmp eq %a, %b : !p
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_eq_p(int32_t* v1, int32_t* v2) {
+// CHECK-NEXT:   bool v3 = v1 == v2;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_i8(%a: !i8, %n: !u32) -> !i8 {
+    %r = cir.shift(right, %a : !i8, %n : !u32) -> !i8
+    cir.return %r : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_shr_i8(int8_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint8_t v3 = (uint8_t) v2;
+// CHECK-NEXT:   uint8_t v4 = 7;
+// CHECK-NEXT:   uint8_t v5 = v3 & v4;
+// CHECK-NEXT:   int8_t v6 = v1 < 0 ? -1 - (int8_t) ((uint32_t) (-1 - v1) >> v5) : (int8_t) ((uint32_t) v1 >> v5);
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_i32(%a: !i32, %n: !u32) -> !i32 {
+    %r = cir.shift(right, %a : !i32, %n : !u32) -> !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_shr_i32(int32_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = 31;
+// CHECK-NEXT:   uint32_t v4 = v2 & v3;
+// CHECK-NEXT:   int32_t v5 = v1 < 0 ? -1 - (int32_t) ((uint32_t) (-1 - v1) >> v4) : (int32_t) ((uint32_t) v1 >> v4);
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_i64(%a: !i64, %n: !u32) -> !i64 {
+    %r = cir.shift(right, %a : !i64, %n : !u32) -> !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_shr_i64(int64_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint64_t v3 = (uint64_t) v2;
+// CHECK-NEXT:   uint64_t v4 = 63;
+// CHECK-NEXT:   uint64_t v5 = v3 & v4;
+// CHECK-NEXT:   int64_t v6 = v1 < 0 ? -1 - (int64_t) ((uint64_t) (-1 - v1) >> v5) : (int64_t) ((uint64_t) v1 >> v5);
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shl_i64(%a: !i64, %n: !i8) -> !i64 {
+    %r = cir.shift(left, %a : !i64, %n : !i8) -> !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_shl_i64(int64_t v1, int8_t v2) {
+// CHECK-NEXT:   uint64_t v3 = (uint64_t) v2;
+// CHECK-NEXT:   uint64_t v4 = 63;
+// CHECK-NEXT:   uint64_t v5 = v3 & v4;
+// CHECK-NEXT:   uint64_t v6 = (uint64_t) v1;
+// CHECK-NEXT:   uint64_t v7 = v6 << v5;
+// CHECK-NEXT:   int64_t v8 = v7 <= 9223372036854775807 ? (int64_t) v7 : -1 - (int64_t) ((uint64_t) (~v7));
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_u64(%a: !u64, %n: !i8) -> !u64 {
+    %r = cir.shift(right, %a : !u64, %n : !i8) -> !u64
+    cir.return %r : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_shr_u64(uint64_t v1, int8_t v2) {
+// CHECK-NEXT:   uint64_t v3 = (uint64_t) v2;
+// CHECK-NEXT:   uint64_t v4 = 63;
+// CHECK-NEXT:   uint64_t v5 = v3 & v4;
+// CHECK-NEXT:   uint64_t v6 = v1 >> v5;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_u16(%a: !u16, %n: !u32) -> !u16 {
+    %r = cir.shift(right, %a : !u16, %n : !u32) -> !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_shr_u16(uint16_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint16_t v3 = (uint16_t) v2;
+// CHECK-NEXT:   uint16_t v4 = 15;
+// CHECK-NEXT:   uint16_t v5 = v3 & v4;
+// CHECK-NEXT:   uint32_t v6 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v7 = v6 >> v5;
+// CHECK-NEXT:   uint16_t v8 = (uint16_t) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shr_u32(%a: !u32, %n: !u32) -> !u32 {
+    %r = cir.shift(right, %a : !u32, %n : !u32) -> !u32
+    cir.return %r : !u32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint32_t scalar_shr_u32(uint32_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = 31;
+// CHECK-NEXT:   uint32_t v4 = v2 & v3;
+// CHECK-NEXT:   uint32_t v5 = v1 >> v4;
+// CHECK-NEXT:   return v5;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shl_i8(%a: !i8, %n: !u32) -> !i8 {
+    %r = cir.shift(left, %a : !i8, %n : !u32) -> !i8
+    cir.return %r : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_shl_i8(int8_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint8_t v3 = (uint8_t) v2;
+// CHECK-NEXT:   uint8_t v4 = 7;
+// CHECK-NEXT:   uint8_t v5 = v3 & v4;
+// CHECK-NEXT:   uint32_t v6 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v7 = v6 << v5;
+// CHECK-NEXT:   uint8_t v8 = (uint8_t) v7;
+// CHECK-NEXT:   int8_t v9 = v8 <= 127 ? (int8_t) v8 : -1 - (int8_t) ((uint8_t) (~v8));
+// CHECK-NEXT:   return v9;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shl_i32(%a: !i32, %n: !u32) -> !i32 {
+    %r = cir.shift(left, %a : !i32, %n : !u32) -> !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_shl_i32(int32_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint32_t v3 = 31;
+// CHECK-NEXT:   uint32_t v4 = v2 & v3;
+// CHECK-NEXT:   uint32_t v5 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v6 = v5 << v4;
+// CHECK-NEXT:   int32_t v7 = v6 <= 2147483647 ? (int32_t) v6 : -1 - (int32_t) ((uint32_t) (~v6));
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @scalar_shl_u16(%a: !u16, %n: !u32) -> !u16 {
+    %r = cir.shift(left, %a : !u16, %n : !u32) -> !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_shl_u16(uint16_t v1, uint32_t v2) {
+// CHECK-NEXT:   uint16_t v3 = (uint16_t) v2;
+// CHECK-NEXT:   uint16_t v4 = 15;
+// CHECK-NEXT:   uint16_t v5 = v3 & v4;
+// CHECK-NEXT:   uint32_t v6 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v7 = v6 << v5;
+// CHECK-NEXT:   uint16_t v8 = (uint16_t) v7;
+// CHECK-NEXT:   return v8;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i32_i8(%a: !i32) -> !i8 {
+    %r = cir.cast integral %a : !i32 -> !i8
+    cir.return %r : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_cast_i32_i8(int32_t v1) {
+// CHECK-NEXT:   uint8_t v2 = (uint8_t) v1;
+// CHECK-NEXT:   int8_t v3 = v2 <= 127 ? (int8_t) v2 : -1 - (int8_t) ((uint8_t) (~v2));
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i32_u8(%a: !i32) -> !u8 {
+    %r = cir.cast integral %a : !i32 -> !u8
+    cir.return %r : !u8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint8_t scalar_cast_i32_u8(int32_t v1) {
+// CHECK-NEXT:   uint8_t v2 = (uint8_t) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_u32_i64(%a: !u32) -> !i64 {
+    %r = cir.cast integral %a : !u32 -> !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_cast_u32_i64(uint32_t v1) {
+// CHECK-NEXT:   uint64_t v2 = (uint64_t) v1;
+// CHECK-NEXT:   int64_t v3 = v2 <= 9223372036854775807 ? (int64_t) v2 : -1 - (int64_t) ((uint64_t) (~v2));
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_u64_i64(%a: !u64) -> !i64 {
+    %r = cir.cast integral %a : !u64 -> !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_cast_u64_i64(uint64_t v1) {
+// CHECK-NEXT:   int64_t v2 = v1 <= 9223372036854775807 ? (int64_t) v1 : -1 - (int64_t) ((uint64_t) (~v1));
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i32_u64(%a: !i32) -> !u64 {
+    %r = cir.cast integral %a : !i32 -> !u64
+    cir.return %r : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_cast_i32_u64(int32_t v1) {
+// CHECK-NEXT:   uint64_t v2 = (uint64_t) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i8_i64(%a: !i8) -> !i64 {
+    %r = cir.cast integral %a : !i8 -> !i64
+    cir.return %r : !i64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int64_t scalar_cast_i8_i64(int8_t v1) {
+// CHECK-NEXT:   uint64_t v2 = (uint64_t) v1;
+// CHECK-NEXT:   int64_t v3 = v2 <= 9223372036854775807 ? (int64_t) v2 : -1 - (int64_t) ((uint64_t) (~v2));
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i64_i16(%a: !i64) -> !i16 {
+    %r = cir.cast integral %a : !i64 -> !i16
+    cir.return %r : !i16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int16_t scalar_cast_i64_i16(int64_t v1) {
+// CHECK-NEXT:   uint16_t v2 = (uint16_t) v1;
+// CHECK-NEXT:   int16_t v3 = v2 <= 32767 ? (int16_t) v2 : -1 - (int16_t) ((uint16_t) (~v2));
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f64_f32(%a: !f64) -> !f32 {
+    %r = cir.cast floating %a : !f64 -> !f32
+    cir.return %r : !f32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float scalar_cast_f64_f32(double v1) {
+// CHECK-NEXT:   float v2 = (float) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f32_f64(%a: !f32) -> !f64 {
+    %r = cir.cast floating %a : !f32 -> !f64
+    cir.return %r : !f64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double scalar_cast_f32_f64(float v1) {
+// CHECK-NEXT:   double v2 = (double) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i32_f32(%a: !i32) -> !f32 {
+    %r = cir.cast int_to_float %a : !i32 -> !f32
+    cir.return %r : !f32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float scalar_cast_i32_f32(int32_t v1) {
+// CHECK-NEXT:   float v2 = (float) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_u32_f64(%a: !u32) -> !f64 {
+    %r = cir.cast int_to_float %a : !u32 -> !f64
+    cir.return %r : !f64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double scalar_cast_u32_f64(uint32_t v1) {
+// CHECK-NEXT:   double v2 = (double) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f64_i32(%a: !f64) -> !i32 {
+    %r = cir.cast float_to_int %a : !f64 -> !i32
+    cir.return %r : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_cast_f64_i32(double v1) {
+// CHECK-NEXT:   int32_t v2 = v1 > -2.14748364900000000e+09 && v1 < 2.14748364800000000e+09 ? (int32_t) v1 : 0;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f64_u16(%a: !f64) -> !u16 {
+    %r = cir.cast float_to_int %a : !f64 -> !u16
+    cir.return %r : !u16
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint16_t scalar_cast_f64_u16(double v1) {
+// CHECK-NEXT:   uint16_t v2 = v1 > -1.00000000000000000e+00 && v1 < 6.55360000000000000e+04 ? (uint16_t) v1 : 0;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_i32_b(%a: !i32) -> !b {
+    %r = cir.cast int_to_bool %a : !i32 -> !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_cast_i32_b(int32_t v1) {
+// CHECK-NEXT:   bool v2 = (bool) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f64_b(%a: !f64) -> !b {
+    %r = cir.cast float_to_bool %a : !f64 -> !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_cast_f64_b(double v1) {
+// CHECK-NEXT:   bool v2 = (bool) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_b_i8(%a: !b) -> !i8 {
+    %r = cir.cast bool_to_int %a : !b -> !i8
+    cir.return %r : !i8
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int8_t scalar_cast_b_i8(bool v1) {
+// CHECK-NEXT:   int8_t v2 = (int8_t) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_b_f32(%a: !b) -> !f32 {
+    %r = cir.cast bool_to_float %a : !b -> !f32
+    cir.return %r : !f32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: float scalar_cast_b_f32(bool v1) {
+// CHECK-NEXT:   float v2 = (float) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_p_b(%a: !p) -> !b {
+    %r = cir.cast ptr_to_bool %a : !p -> !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_cast_p_b(int32_t* v1) {
+// CHECK-NEXT:   bool v2 = (bool) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_f32_b(%a: !f32) -> !b {
+    %r = cir.cast float_to_bool %a : !f32 -> !b
+    cir.return %r : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_cast_f32_b(float v1) {
+// CHECK-NEXT:   bool v2 = (bool) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_b_u64(%a: !b) -> !u64 {
+    %r = cir.cast bool_to_int %a : !b -> !u64
+    cir.return %r : !u64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: uint64_t scalar_cast_b_u64(bool v1) {
+// CHECK-NEXT:   uint64_t v2 = (uint64_t) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_cast_b_f64(%a: !b) -> !f64 {
+    %r = cir.cast bool_to_float %a : !b -> !f64
+    cir.return %r : !f64
+  }
+// CHECK-NOT: {{.}}
+// CHECK: double scalar_cast_b_f64(bool v1) {
+// CHECK-NEXT:   double v2 = (double) v1;
+// CHECK-NEXT:   return v2;
+// CHECK-NEXT: }
+
+  cir.func @scalar_snapshot(%address: !p, %delta: !i32) -> !i32 {
+    %before = cir.load %address : !p, !i32
+    %saved = cir.add %before, %delta : !i32
+    cir.store %delta, %address : !i32, !p
+    cir.return %saved : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_snapshot(int32_t* v1, int32_t v2) {
+// CHECK-NEXT:   int32_t v3 = *v1;
+// CHECK-NEXT:   uint32_t v4 = (uint32_t) v3;
+// CHECK-NEXT:   uint32_t v5 = (uint32_t) v2;
+// CHECK-NEXT:   uint32_t v6 = v4 + v5;
+// CHECK-NEXT:   int32_t v7 = v6 <= 2147483647 ? (int32_t) v6 : -1 - (int32_t) ((uint32_t) (~v6));
+// CHECK-NEXT:   *v1 = v2;
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  cir.func @scalar_calls() -> !i32 {
+    %first = cir.call @scalar_tick() : () -> !i32
+    %twice = cir.add %first, %first : !i32
+    %second = cir.call @scalar_tick() : () -> !i32
+    %result = cir.add %twice, %second : !i32
+    %unused = cir.div %second, %first : !i32
+    cir.return %result : !i32
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t scalar_calls() {
+// CHECK-NEXT:   int32_t v1 = scalar_tick();
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v4 = v2 + v3;
+// CHECK-NEXT:   int32_t v5 = v4 <= 2147483647 ? (int32_t) v4 : -1 - (int32_t) ((uint32_t) (~v4));
+// CHECK-NEXT:   int32_t v6 = scalar_tick();
+// CHECK-NEXT:   uint32_t v7 = (uint32_t) v5;
+// CHECK-NEXT:   uint32_t v8 = (uint32_t) v6;
+// CHECK-NEXT:   uint32_t v9 = v7 + v8;
+// CHECK-NEXT:   int32_t v10 = v9 <= 2147483647 ? (int32_t) v9 : -1 - (int32_t) ((uint32_t) (~v9));
+// CHECK-NEXT:   int32_t v11 = v6 / v1;
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: }
+
+  cir.func @scalar_overflow_compare(%a: !i32) -> !b {
+    %next = cir.inc %a : !i32
+    %result = cir.cmp lt %next, %a : !i32
+    cir.return %result : !b
+  }
+// CHECK-NOT: {{.}}
+// CHECK: bool scalar_overflow_compare(int32_t v1) {
+// CHECK-NEXT:   uint32_t v2 = (uint32_t) v1;
+// CHECK-NEXT:   uint32_t v3 = 1;
+// CHECK-NEXT:   uint32_t v4 = v2 + v3;
+// CHECK-NEXT:   int32_t v5 = v4 <= 2147483647 ? (int32_t) v4 : -1 - (int32_t) ((uint32_t) (~v4));
+// CHECK-NEXT:   bool v6 = v5 < v1;
+// CHECK-NEXT:   return v6;
+// CHECK-NEXT: }
+
+}
+// CHECK-NOT: {{.}}

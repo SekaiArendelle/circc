@@ -1,8 +1,8 @@
 # circc
 
 `circc` is a work-in-progress CIR-to-C translator based on LLVM/ClangIR
-23.1.2. The initial translator lowers a deliberately small CIR subset through MLIR's
-EmitC dialect and emits C++ source.
+23.1.2. The translator lowers a growing CIR subset through MLIR's EmitC dialect
+and emits C++ source.
 
 ## Toolchain
 
@@ -65,6 +65,47 @@ pixi run circc translate --input=input.cir --output=output.cpp --language=c++17
 `--language` accepts `c++11`, `c++14`, `c++17`, `c++20`, `c++23`, and
 `c++26`. The default is `c++17`.
 The selected standard controls C++ keyword validation during translation.
+
+## Translation coverage
+
+Translation focuses on runtime behavior. Compile-time evaluation and branch
+selection belong to the Clang/ClangIR frontend: emitted code uses computed
+values and selected runtime branches, without reconstructing metaprogramming
+syntax. Template support is deferred until symbol naming and mangling policy
+have been agreed.
+
+The supported subset includes fundamental 8/16/32/64-bit integers, booleans,
+float/double, scalar pointers, globals, direct calls, scalar conversions,
+arithmetic, comparisons, bitwise operations, and shifts. Integer operations
+retain CIR wrapping semantics, including narrow integer multiplication.
+
+Structured scopes, if/else, conditional expressions, while/do/for loops,
+break/continue, and early returns are normalized on a copy of the input module.
+Conditional expressions preserve short-circuit evaluation. The caller's module
+is unchanged by translation. Non-escaping scalar const locals initialized from
+literal values are folded before normalization. Other const allocas, dynamic
+allocas, cleanup and exception handling, aggregate objects, indirect calls, and
+ABI-specific interfaces are still unsupported and diagnosed. This is not yet
+general C++23 coverage.
+
+The frontend input contract is the supported subset of the pinned compiler's
+ordinary `-O0 -fclangir -emit-cir` output. Translation emits source for
+recompilation; it does not preserve an original target's ABI, linker names, or
+arbitrary target-specific attributes. Current layout checks assume conventional
+64-bit scalar/pointer alignment.
+
+The pinned ClangIR frontend does not implement the MSVC C++ ABI. Header-free
+C++23 examples can be generated on Windows with an explicit Itanium target:
+
+```console
+pixi run build-clang
+pixi run clang-cir --target=x86_64-unknown-linux-gnu -std=c++23 -fclangir -emit-cir input.cpp -o input.cir
+pixi run circc translate --input=input.cir --output=output.cpp --language=c++23
+```
+
+Run `pixi run tests` for the regression suite. When `build/bin/clang`
+is available, the suite also runs a C++23 source-to-CIR-to-C++ compile/run test.
+Build it first with `pixi run build-clang` to enable that test.
 
 ## Contributing
 
