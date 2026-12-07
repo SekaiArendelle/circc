@@ -36,6 +36,8 @@ bool isSupportedStorageTypeImpl(mlir::Type type,
   if (auto pointer = mlir::dyn_cast<cir::PointerType>(type)) {
     if (pointer.getAddrSpace())
       return false;
+    if (mlir::isa<cir::VoidType>(pointer.getPointee()))
+      return true;
     if (auto record = mlir::dyn_cast<cir::StructType>(pointer.getPointee());
         record && record.isIncomplete())
       return hasSupportedRecordIdentity(record) && !record.getPacked() &&

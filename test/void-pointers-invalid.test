@@ -1,0 +1,67 @@
+# Reject bare void storage while allowing storage for void*.
+# RUN: echo 'module { cir.func @f() { %address = cir.alloca "value" align(1) : !cir.ptr<!cir.void> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-ALLOCA
+# VOID-ALLOCA: error: only scalar and supported record static allocas are supported by CIR preparation
+
+# Reject a bare void load result even when unused.
+# RUN: echo 'module { cir.func @f(%address: !cir.ptr<!cir.void>) { %value = cir.load %address : !cir.ptr<!cir.void>, !cir.void cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-LOAD
+# VOID-LOAD: error: unsupported CIR type for C++ translation: '!cir.void'
+
+# Reject bare void global storage without an initializer.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.void }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-GLOBAL
+# VOID-GLOBAL: error: unsupported CIR type for C++ translation: '!cir.void'
+
+# Keep nondefault pointer address spaces unsupported for void*.
+# RUN: echo '!v = !cir.ptr<!cir.void> !as = !cir.ptr<!cir.void, target_address_space(1)> module { cir.func @f(%value: !v) -> !as { %result = cir.cast address_space %value : !v -> !as cir.return %result : !as } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-ADDRSPACE
+# VOID-ADDRSPACE: error: non-default pointer address spaces are not supported
+
+# Require a supported pointee at both endpoints of a void* bitcast.
+# RUN: echo '!v = !cir.ptr<!cir.void> !a = !cir.ptr<!cir.array<!cir.int<s, 32> x 2>> module { cir.func @f(%value: !v) -> !a { %result = cir.cast bitcast %value : !v -> !a cir.return %result : !a } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-POINTEE
+# VOID-POINTEE: error: unsupported CIR type for C++ translation: '!cir.array<!cir.int<s, 32> x 2>'
+
+# Keep direct void* arithmetic outside the scalar-pointee whitelist.
+# RUN: echo '!v = !cir.ptr<!cir.void> !n = !cir.int<s, 64> module { cir.func @f(%base: !v, %count: !n) -> !v { %result = cir.ptr_stride %base, %count : (!v, !n) -> !v cir.return %result : !v } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-STRIDE
+# VOID-STRIDE: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
+
+# Allow void** load/store without allowing arithmetic on void**.
+# RUN: echo '!vv = !cir.ptr<!cir.ptr<!cir.void>> !n = !cir.int<s, 64> module { cir.func @f(%base: !vv, %count: !n) -> !vv { %result = cir.ptr_stride %base, %count : (!vv, !n) -> !vv cir.return %result : !vv } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-SLOT-STRIDE
+# VOID-SLOT-STRIDE: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
+
+# Keep numeric reinterpretation unsupported.
+# RUN: echo 'module { cir.func @f(%value: !cir.float) -> !cir.int<u, 32> { %result = cir.cast bitcast %value : !cir.float -> !cir.int<u, 32> cir.return %result : !cir.int<u, 32> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NUMERIC-BITCAST
+# NUMERIC-BITCAST: error: unsupported scalar cast kind for C++ translation: bitcast
+
+# Reject a source pointer-to-integer bitcast despite the internal address bridge.
+# RUN: echo 'module { cir.func @f(%value: !cir.ptr<!cir.void>) -> !cir.int<u, 64> { %result = cir.cast bitcast %value : !cir.ptr<!cir.void> -> !cir.int<u, 64> cir.return %result : !cir.int<u, 64> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=POINTER-INTEGER-BITCAST
+# POINTER-INTEGER-BITCAST: error: unsupported scalar cast kind for C++ translation: bitcast
+
+# Keep the internal integer-to-pointer bridge unavailable as a CIR bitcast.
+# RUN: echo 'module { cir.func @f(%value: !cir.int<u, 64>) -> !cir.ptr<!cir.void> { %result = cir.cast bitcast %value : !cir.int<u, 64> -> !cir.ptr<!cir.void> cir.return %result : !cir.ptr<!cir.void> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INTEGER-POINTER-BITCAST
+# INTEGER-POINTER-BITCAST: error: unsupported scalar cast kind for C++ translation: bitcast
+
+# Reject distinct object-pointer types without an immediate void endpoint.
+# RUN: echo 'module { cir.func @f(%value: !cir.ptr<!cir.int<s, 32>>) -> !cir.ptr<!cir.float> { %result = cir.cast bitcast %value : !cir.ptr<!cir.int<s, 32>> -> !cir.ptr<!cir.float> cir.return %result : !cir.ptr<!cir.float> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=OBJECT-BITCAST
+# OBJECT-BITCAST: error: unsupported scalar cast kind for C++ translation: bitcast
+
+# Reject void** to int**; an immediate pointee must be void.
+# RUN: echo '!vv = !cir.ptr<!cir.ptr<!cir.void>> !ii = !cir.ptr<!cir.ptr<!cir.int<s, 32>>> module { cir.func @f(%value: !vv) -> !ii { %result = cir.cast bitcast %value : !vv -> !ii cir.return %result : !ii } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-CHAIN-BITCAST
+# VOID-CHAIN-BITCAST: error: unsupported scalar cast kind for C++ translation: bitcast
+
+# Reject function-pointer casts even with a void* endpoint.
+# RUN: echo '!v = !cir.ptr<!cir.void> !f = !cir.ptr<!cir.func<()>> module { cir.func @f(%value: !v) -> !f { %result = cir.cast bitcast %value : !v -> !f cir.return %result : !f } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=FUNCTION-BITCAST
+# FUNCTION-BITCAST: error: unsupported CIR type for C++ translation: '!cir.func<()>'
+
+# Reject explicit ptr_to_int independently of bitcast spelling.
+# RUN: echo 'module { cir.func @f(%value: !cir.ptr<!cir.void>) -> !cir.int<u, 64> { %result = cir.cast ptr_to_int %value : !cir.ptr<!cir.void> -> !cir.int<u, 64> cir.return %result : !cir.int<u, 64> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PTR-TO-INT
+# PTR-TO-INT: error: unsupported scalar cast kind for C++ translation: ptr_to_int
+
+# Reject explicit int_to_ptr independently of bitcast spelling.
+# RUN: echo 'module { cir.func @f(%value: !cir.int<u, 64>) -> !cir.ptr<!cir.void> { %result = cir.cast int_to_ptr %value : !cir.int<u, 64> -> !cir.ptr<!cir.void> cir.return %result : !cir.ptr<!cir.void> } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INT-TO-PTR
+# INT-TO-PTR: error: unsupported scalar cast kind for C++ translation: int_to_ptr
+
+# Allow void-pointer equality and truth conversion without ordering.
+# RUN: echo 'module { cir.func @f(%a: !cir.ptr<!cir.void>, %b: !cir.ptr<!cir.void>) -> !cir.bool { %result = cir.cmp lt %a, %b : !cir.ptr<!cir.void> cir.return %result : !cir.bool } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-ORDERED
+# VOID-ORDERED: error: ordered pointer comparisons are not yet supported
+
+# Allow incomplete-record pointers without allowing by-value parameters.
+# RUN: echo '!r = !cir.struct<"VoidOpaque" incomplete> module { cir.func private @consume(!r) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=INCOMPLETE-VALUE
+# INCOMPLETE-VALUE: error: incomplete record values are not yet supported

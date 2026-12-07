@@ -361,5 +361,70 @@ int main() {
   )cir",
                       false))
     return 13;
+
+  // Structured void pointers, slots, and object round trips must preserve the
+  // borrowed regions and allocation placement across every output mode.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !ip = !cir.ptr<!i>
+    !vp = !cir.ptr<!cir.void>
+    !vpp = !cir.ptr<!vp>
+    !Forward = !cir.struct<"Forward" incomplete>
+    !fp = !cir.ptr<!Forward>
+    module {
+      cir.func @void_round_trip(%value: !ip, %condition: !cir.bool) -> !vp {
+        %result = cir.scope {
+          %slot = cir.alloca "slot" align(8) : !vpp
+          %erased = cir.cast bitcast %value : !ip -> !vp
+          cir.store %erased, %slot : !vp, !vpp
+          %loaded = cir.load %slot : !vpp, !vp
+          %selected = cir.ternary(%condition, true {
+            cir.yield %loaded : !vp
+          }, false {
+            %null = cir.const #cir.ptr<null> : !vp
+            cir.yield %null : !vp
+          }) : (!cir.bool) -> !vp
+          %restored = cir.cast bitcast %selected : !vp -> !ip
+          %again = cir.cast bitcast %restored : !ip -> !vp
+          cir.yield %again : !vp
+        } : !vp
+        cir.return %result : !vp
+      }
+      cir.func @incomplete_scope(%value: !fp) -> !fp {
+        %result = cir.scope {
+          cir.yield %value : !fp
+        } : !fp
+        cir.return %result : !fp
+      }
+    }
+  )cir",
+                      true))
+    return 14;
+
+  // Failure after void-pointer preparation and partial target lowering must
+  // also preserve the borrowed module across repeated translations.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !ip = !cir.ptr<!i>
+    !vp = !cir.ptr<!cir.void>
+    !vpp = !cir.ptr<!vp>
+    module {
+      cir.func @late_void_failure(%value: !ip, %number: !i) -> !i {
+        %result = cir.scope {
+          %slot = cir.alloca "slot" align(8) : !vpp
+          %erased = cir.cast bitcast %value : !ip -> !vp
+          cir.store %erased, %slot : !vp, !vpp
+          %loaded = cir.load %slot : !vpp, !vp
+          cir.yield %loaded : !vp
+        } : !vp
+        %restored = cir.cast bitcast %result : !vp -> !ip
+        %loaded = cir.load %restored : !ip, !i
+        %bad = cir.add sat %loaded, %number : !i
+        cir.return %bad : !i
+      }
+    }
+  )cir",
+                      false))
+    return 15;
   return 0;
 }

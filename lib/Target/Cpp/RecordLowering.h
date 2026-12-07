@@ -32,10 +32,10 @@ uint64_t naturalAlignment(mlir::Type type);
 
 /// Accept supported scalars, default-address-space pointers, and complete,
 /// named, nonempty records with scalar/pointer fields. Pointer cycles
-/// terminate; named incomplete records are allowed only as pointees. Nested
-/// records by value, unions, arrays, and packed/padded or ABI-converted records
-/// are rejected. This type-only predicate does not validate module ABI metadata
-/// or operations.
+/// terminate; void and named incomplete records are allowed only as pointees.
+/// Nested records by value, unions, arrays, and packed/padded or ABI-converted
+/// records are rejected. This type-only predicate does not validate module ABI
+/// metadata or operations.
 bool isSupportedStorageType(mlir::Type type);
 
 /// Discover records in all operation/region types and attributes, including

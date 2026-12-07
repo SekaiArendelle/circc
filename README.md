@@ -81,7 +81,18 @@ float/double, scalar pointers, globals, direct calls, scalar conversions,
 arithmetic, comparisons, bitwise operations, and shifts. Integer operations
 retain CIR wrapping semantics, including narrow integer multiplication.
 Internal functions become `static` definitions and declarations, including
-recursive calls.
+recursive calls. Source symbols named `v` followed only by decimal digits are
+rejected because they can conflict with generated local names.
+
+`void*` values and `void**` slots support ordinary scalar storage and operations,
+including mutable null globals, record fields, and scope/conditional results.
+Named incomplete record pointers also support scope/conditional results. Bare
+void values and storage remain unsupported. Bitcasts accept supported data
+pointers with an immediate `void` pointee at either endpoint or identical types;
+they transport address bits. Memory accesses require live, compatible, naturally
+aligned objects; endpoint checks do not validate provenance or aliasing. Function
+pointer endpoints, other bitcasts, broader pointer reinterpretation/load models,
+and pointer/integer casts remain unsupported.
 
 Named, flat records with scalar/pointer fields become C-compatible `struct`
 declarations. Out-of-line nonvirtual methods and custom constructors become
@@ -124,10 +135,12 @@ rejected, as are inherited layouts on modules passed through the API. Pointer
 stride and difference use unsigned address arithmetic rather than typed C
 pointer arithmetic, preserving discarded out-of-bounds computations without
 introducing eager undefined behavior. This assumes flat
-integral 64-bit pointers/indices and the implementation-defined pointer/integer
-conversions of the recompilation target. Runtime stride counts must be 64-bit;
-narrower literal counts are also supported. Record, array, void, and function
-pointees are not yet supported by pointer arithmetic.
+integral 64-bit pointers/indices and implementation-defined conversions on the
+recompilation target that preserve data pointer address bits through `uint64_t`,
+including null and unused misaligned pointer conversions. Runtime stride counts
+must be 64-bit; narrower literal counts are also supported. Record, array, void,
+and function terminal pointees remain unsupported by pointer arithmetic,
+including pointer chains such as `void**`.
 
 The pinned ClangIR frontend does not implement the MSVC C++ ABI. Header-free
 C++23 examples can be generated on Windows with an explicit Itanium target:

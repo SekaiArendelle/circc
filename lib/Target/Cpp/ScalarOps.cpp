@@ -1,4 +1,5 @@
 #include "CppLowering.h"
+#include "RecordLowering.h"
 
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
 
@@ -23,6 +24,13 @@ mlir::Value scalarIntegerCast(mlir::OpBuilder &builder, mlir::Location location,
                               mlir::Type type, mlir::Value value) {
   if (value.getType() == type)
     return value;
+  if (mlir::isa<mlir::emitc::PointerType>(value.getType()) &&
+      value.getDefiningOp<mlir::emitc::LiteralOp>())
+    // A pointer literal such as NULL may expand to nullptr in C23. Restore its
+    // pointer type before the integer cast; nullptr_t cannot cast to integers.
+    value =
+        mlir::emitc::CastOp::create(builder, location, value.getType(), value,
+                                    /*pure=*/true);
   return mlir::emitc::CastOp::create(builder, location, type, value,
                                      /*pure=*/true);
 }
@@ -450,8 +458,37 @@ lowerScalarCast(cir::CastOp cast, mlir::OpBuilder &builder,
     values[cast.getResult()] =
         mlir::emitc::CastOp::create(builder, cast.getLoc(), *type, *input);
     return mlir::success();
+  case cir::CastKind::bitcast: {
+    auto sourcePointer =
+        mlir::dyn_cast<cir::PointerType>(cast.getSrc().getType());
+    auto targetPointer = mlir::dyn_cast<cir::PointerType>(cast.getType());
+    // Keep function-pointer endpoints excluded if storage support grows.
+    if (sourcePointer && targetPointer &&
+        !mlir::isa<cir::FuncType>(sourcePointer.getPointee()) &&
+        !mlir::isa<cir::FuncType>(targetPointer.getPointee()) &&
+        isSupportedStorageType(sourcePointer) &&
+        isSupportedStorageType(targetPointer) &&
+        (sourcePointer == targetPointer ||
+         mlir::isa<cir::VoidType>(sourcePointer.getPointee()) ||
+         mlir::isa<cir::VoidType>(targetPointer.getPointee()))) {
+      if (sourcePointer == targetPointer) {
+        values[cast.getResult()] = *input;
+        return mlir::success();
+      }
+      // Preserve address bits without an alignment-sensitive pointer cast or
+      // dereference, including when CIR discards a misaligned result. The flat
+      // 64-bit target contract covers both integer conversions.
+      auto addressType = builder.getIntegerType(64, /*isSigned=*/false);
+      mlir::Value address =
+          scalarIntegerCast(builder, cast.getLoc(), addressType, *input);
+      values[cast.getResult()] =
+          scalarIntegerCast(builder, cast.getLoc(), *type, address);
+      return mlir::success();
+    }
+    [[fallthrough]];
+  }
   default:
-    // In particular, a numeric C-style cast cannot implement a bitcast.
+    // Numeric and broader pointer bitcasts remain unsupported.
     return cast.emitError("unsupported scalar cast kind for C++ translation: ")
            << cir::stringifyCastKind(cast.getKind());
   }

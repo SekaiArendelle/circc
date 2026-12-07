@@ -10,6 +10,6 @@
 # STRIDE: error: pointer strides require 64-bit runtime counts or narrow integer literals
 # DIFF: error: pointer differences require a signed 64-bit result
 # RECORD: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
-# VOID: error: unsupported CIR type for C++ translation:
+# VOID: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
 # ARRAY: error: unsupported CIR type for C++ translation:
 # FUNCTION: error: unsupported CIR type for C++ translation:

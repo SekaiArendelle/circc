@@ -1,0 +1,477 @@
+// Exercise void-pointer storage, casts, and structured results under the flat64
+// address contract with compatible object accesses checked by the shared oracle.
+// RUN: %circc translate --input=%s --language=c++17 --output=%t.cpp17.cpp
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp17.cpp
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/void-pointers-check.c -o %t.cpp17.o0.exe
+// RUN: %t.cpp17.o0.exe
+// RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp17.cpp %S/Inputs/void-pointers-check.c -o %t.cpp17.o2.exe
+// RUN: %t.cpp17.o2.exe
+// RUN: %circc translate --input=%s --language=c++23 --output=%t.cpp23.cpp
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp23.cpp
+// RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp23.cpp %S/Inputs/void-pointers-check.c -o %t.cpp23.o2.exe
+// RUN: %t.cpp23.o2.exe
+// RUN: %circc translate --input=%s --language=c11 --output=%t.c11.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c11.c
+// RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11.c %S/Inputs/void-pointers-check.c -o %t.c11.o2.exe
+// RUN: %t.c11.o2.exe
+// RUN: %circc translate --input=%s --language=c17 --output=%t.c17.c
+// RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c17.c
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c17.c %S/Inputs/void-pointers-check.c -o %t.c17.o0.exe
+// RUN: %t.c17.o0.exe
+// RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.c %S/Inputs/void-pointers-check.c -o %t.c17.o2.exe
+// RUN: %t.c17.o2.exe
+// RUN: %circc translate --input=%s --language=c23 --output=%t.c23.c
+// RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.c23.c
+// RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -include %S/Inputs/null-as-nullptr.h %t.c23.c %S/Inputs/void-pointers-check.c -o %t.c23.o2.exe
+// RUN: %t.c23.o2.exe
+
+!i = !cir.int<s, 32>
+!i64 = !cir.int<s, 64>
+!p = !cir.ptr<!i>
+!v = !cir.ptr<!cir.void>
+!vv = !cir.ptr<!v>
+!d = !cir.ptr<!cir.double>
+!record = !cir.struct<"VoidRecord" {!v, !i}>
+!opaque = !cir.struct<"VoidOpaque" incomplete>
+!op = !cir.ptr<!opaque>
+
+// CHECK-NOT: {{.}}
+// CHECK: #include <stdint.h>
+// CBOOL-NEXT: #include <stdbool.h>
+// CHECK-NEXT: #include <stddef.h>
+// CHECK-NEXT: struct circc_record_7374727563742e566f69644f7061717565;
+// CHECK-NEXT: struct circc_record_7374727563742e566f69645265636f7264;
+// CHECK-NEXT: struct circc_record_7374727563742e566f69645265636f7264 {
+// CHECK-NEXT:   void* circc_field_0;
+// CHECK-NEXT:   int32_t circc_field_1;
+// CHECK-NEXT: };
+// CHECK-NEXT: void* void_state = NULL;
+// CHECK-NEXT: void* void_identity(void* v1);
+// CHECK-NEXT: void* void_exchange(void** v1, void* v2);
+module {
+  cir.global external @void_state = #cir.ptr<null> : !v
+
+  cir.func @void_identity(%value: !v) -> !v {
+    %slot = cir.alloca "saved" align(8) : !vv
+    cir.store %value, %slot : !v, !vv
+    %saved = cir.load %slot : !vv, !v
+    %same = cir.cast bitcast %saved : !v -> !v
+    cir.return %same : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_identity(void* v1) {
+// CHECK-NEXT:   void* v2;
+// CHECK-NEXT:   void** v3;
+// CHECK-NEXT:   void* v4;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v3 = &v2;
+// CHECK-NEXT:   v2 = v1;
+// CHECK-NEXT:   v4 = v2;
+// CHECK-NEXT:   return v4;
+// CHECK-NEXT: }
+
+  // The caller supplies a live, naturally aligned int; all accesses are int.
+  cir.func @void_update(%data: !v, %delta: !i) -> !i {
+    %typed = cir.cast bitcast %data : !v -> !p
+    %sameType = cir.cast bitcast %typed : !p -> !p
+    %erased = cir.cast bitcast %sameType : !p -> !v
+    %forwarded = cir.call @void_identity(%erased) : (!v) -> !v
+    %target = cir.cast bitcast %forwarded : !v -> !p
+    %before = cir.load %target : !p, !i
+    %after = cir.add %before, %delta : !i
+    cir.store %after, %target : !i, !p
+    %result = cir.load %target : !p, !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t void_update(void* v1, int32_t v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   int32_t* v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   void* v6;
+// CHECK-NEXT:   void* v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   int32_t* v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   uint32_t v11;
+// CHECK-NEXT:   uint32_t v12;
+// CHECK-NEXT:   uint32_t v13;
+// CHECK-NEXT:   int32_t v14;
+// CHECK-NEXT:   int32_t v15;
+// CHECK-NEXT:   v3 = (uint64_t) v1;
+// CHECK-NEXT:   v4 = (int32_t*) v3;
+// CHECK-NEXT:   v5 = (uint64_t) v4;
+// CHECK-NEXT:   v6 = (void*) v5;
+// CHECK-NEXT:   v7 = void_identity(v6);
+// CHECK-NEXT:   v8 = (uint64_t) v7;
+// CHECK-NEXT:   v9 = (int32_t*) v8;
+// CHECK-NEXT:   v10 = *v9;
+// CHECK-NEXT:   v11 = (uint32_t) v10;
+// CHECK-NEXT:   v12 = (uint32_t) v2;
+// CHECK-NEXT:   v13 = v11 + v12;
+// CHECK-NEXT:   v14 = v13 <= 2147483647 ? (int32_t) v13 : -1 - (int32_t) ((uint32_t) (~v13));
+// CHECK-NEXT:   *v9 = v14;
+// CHECK-NEXT:   v15 = *v9;
+// CHECK-NEXT:   return v15;
+// CHECK-NEXT: }
+
+  // The slot designates a real void* object, never an int* object cast to void**.
+  cir.func @void_exchange(%slot: !vv, %value: !v) -> !v {
+    %previous = cir.load %slot : !vv, !v
+    %next = cir.call @void_identity(%value) : (!v) -> !v
+    cir.store %next, %slot : !v, !vv
+    cir.return %previous : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_exchange(void** v1, void* v2) {
+// CHECK-NEXT:   void* v3;
+// CHECK-NEXT:   void* v4;
+// CHECK-NEXT:   v3 = *v1;
+// CHECK-NEXT:   v4 = void_identity(v2);
+// CHECK-NEXT:   *v1 = v4;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  // Explicitly retain a void* result on both the ternary and its enclosing scope.
+  cir.func @void_choose(%flag: !i, %a: !v, %b: !v) -> !v {
+    %result = cir.scope {
+      %condition = cir.cast int_to_bool %flag : !i -> !cir.bool
+      %selected = cir.ternary(%condition, true {
+        %left = cir.call @void_identity(%a) : (!v) -> !v
+        cir.yield %left : !v
+      }, false {
+        %right = cir.call @void_identity(%b) : (!v) -> !v
+        cir.yield %right : !v
+      }) : (!cir.bool) -> !v
+      cir.yield %selected : !v
+    } : !v
+    cir.return %result : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_choose(int32_t v1, void* v2, void* v3) {
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   void* v5;
+// CHECK-NEXT:   void* v6;
+// CHECK-NEXT:   void* v7;
+// CHECK-NEXT:   void* v8;
+// CHECK-NEXT:   void* v9;
+// CHECK-NEXT:   void* v10;
+// CHECK-NEXT:   void* v11;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v4 = (bool) v1;
+// CHECK-NEXT:   if (v4) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v5 = void_identity(v2);
+// CHECK-NEXT:   v6 = (void*) v5;
+// CHECK-NEXT:   v10 = v6;
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v7 = void_identity(v3);
+// CHECK-NEXT:   v8 = (void*) v7;
+// CHECK-NEXT:   v10 = v8;
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   v9 = (void*) v10;
+// CHECK-NEXT:   v11 = v9;
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   return v11;
+// CHECK-NEXT: }
+
+  cir.func @void_state_exchange(%value: !v) -> !v {
+    %slot = cir.get_global @void_state : !vv
+    %previous = cir.call @void_exchange(%slot, %value) : (!vv, !v) -> !v
+    cir.return %previous : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_state_exchange(void* v1) {
+// CHECK-NEXT:   void** v2;
+// CHECK-NEXT:   void* v3;
+// CHECK-NEXT:   v2 = &void_state;
+// CHECK-NEXT:   v3 = void_exchange(v2, v1);
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+
+  // eq + 2*ne + 4*truth(a) + 8*truth(b); no ordering or pointer arithmetic.
+  cir.func @void_predicates(%a: !v, %b: !v) -> !i {
+    %equal = cir.cmp eq %a, %b : !v
+    %different = cir.cmp ne %a, %b : !v
+    %aTruthy = cir.cast ptr_to_bool %a : !v -> !cir.bool
+    %bTruthy = cir.cast ptr_to_bool %b : !v -> !cir.bool
+    %eq = cir.cast bool_to_int %equal : !cir.bool -> !i
+    %ne = cir.cast bool_to_int %different : !cir.bool -> !i
+    %ta = cir.cast bool_to_int %aTruthy : !cir.bool -> !i
+    %tb = cir.cast bool_to_int %bTruthy : !cir.bool -> !i
+    %c2 = cir.const #cir.int<2> : !i
+    %c4 = cir.const #cir.int<4> : !i
+    %c8 = cir.const #cir.int<8> : !i
+    %weightedNe = cir.mul %ne, %c2 : !i
+    %weightedA = cir.mul %ta, %c4 : !i
+    %weightedB = cir.mul %tb, %c8 : !i
+    %comparisons = cir.add %eq, %weightedNe : !i
+    %withA = cir.add %comparisons, %weightedA : !i
+    %result = cir.add %withA, %weightedB : !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t void_predicates(void* v1, void* v2) {
+// CHECK-NEXT:   bool v3;
+// CHECK-NEXT:   bool v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   bool v6;
+// CHECK-NEXT:   int32_t v7;
+// CHECK-NEXT:   int32_t v8;
+// CHECK-NEXT:   int32_t v9;
+// CHECK-NEXT:   int32_t v10;
+// CHECK-NEXT:   int32_t v11;
+// CHECK-NEXT:   int32_t v12;
+// CHECK-NEXT:   int32_t v13;
+// CHECK-NEXT:   uint32_t v14;
+// CHECK-NEXT:   uint32_t v15;
+// CHECK-NEXT:   uint32_t v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   uint32_t v18;
+// CHECK-NEXT:   uint32_t v19;
+// CHECK-NEXT:   uint32_t v20;
+// CHECK-NEXT:   int32_t v21;
+// CHECK-NEXT:   uint32_t v22;
+// CHECK-NEXT:   uint32_t v23;
+// CHECK-NEXT:   uint32_t v24;
+// CHECK-NEXT:   int32_t v25;
+// CHECK-NEXT:   uint32_t v26;
+// CHECK-NEXT:   uint32_t v27;
+// CHECK-NEXT:   uint32_t v28;
+// CHECK-NEXT:   int32_t v29;
+// CHECK-NEXT:   uint32_t v30;
+// CHECK-NEXT:   uint32_t v31;
+// CHECK-NEXT:   uint32_t v32;
+// CHECK-NEXT:   int32_t v33;
+// CHECK-NEXT:   uint32_t v34;
+// CHECK-NEXT:   uint32_t v35;
+// CHECK-NEXT:   uint32_t v36;
+// CHECK-NEXT:   int32_t v37;
+// CHECK-NEXT:   v3 = v1 == v2;
+// CHECK-NEXT:   v4 = v1 != v2;
+// CHECK-NEXT:   v5 = (bool) v1;
+// CHECK-NEXT:   v6 = (bool) v2;
+// CHECK-NEXT:   v7 = (int32_t) v3;
+// CHECK-NEXT:   v8 = (int32_t) v4;
+// CHECK-NEXT:   v9 = (int32_t) v5;
+// CHECK-NEXT:   v10 = (int32_t) v6;
+// CHECK-NEXT:   v11 = 2;
+// CHECK-NEXT:   v12 = 4;
+// CHECK-NEXT:   v13 = 8;
+// CHECK-NEXT:   v14 = (uint32_t) v8;
+// CHECK-NEXT:   v15 = (uint32_t) v11;
+// CHECK-NEXT:   v16 = v14 * v15;
+// CHECK-NEXT:   v17 = v16 <= 2147483647 ? (int32_t) v16 : -1 - (int32_t) ((uint32_t) (~v16));
+// CHECK-NEXT:   v18 = (uint32_t) v9;
+// CHECK-NEXT:   v19 = (uint32_t) v12;
+// CHECK-NEXT:   v20 = v18 * v19;
+// CHECK-NEXT:   v21 = v20 <= 2147483647 ? (int32_t) v20 : -1 - (int32_t) ((uint32_t) (~v20));
+// CHECK-NEXT:   v22 = (uint32_t) v10;
+// CHECK-NEXT:   v23 = (uint32_t) v13;
+// CHECK-NEXT:   v24 = v22 * v23;
+// CHECK-NEXT:   v25 = v24 <= 2147483647 ? (int32_t) v24 : -1 - (int32_t) ((uint32_t) (~v24));
+// CHECK-NEXT:   v26 = (uint32_t) v7;
+// CHECK-NEXT:   v27 = (uint32_t) v17;
+// CHECK-NEXT:   v28 = v26 + v27;
+// CHECK-NEXT:   v29 = v28 <= 2147483647 ? (int32_t) v28 : -1 - (int32_t) ((uint32_t) (~v28));
+// CHECK-NEXT:   v30 = (uint32_t) v29;
+// CHECK-NEXT:   v31 = (uint32_t) v21;
+// CHECK-NEXT:   v32 = v30 + v31;
+// CHECK-NEXT:   v33 = v32 <= 2147483647 ? (int32_t) v32 : -1 - (int32_t) ((uint32_t) (~v32));
+// CHECK-NEXT:   v34 = (uint32_t) v33;
+// CHECK-NEXT:   v35 = (uint32_t) v25;
+// CHECK-NEXT:   v36 = v34 + v35;
+// CHECK-NEXT:   v37 = v36 <= 2147483647 ? (int32_t) v36 : -1 - (int32_t) ((uint32_t) (~v36));
+// CHECK-NEXT:   return v37;
+// CHECK-NEXT: }
+
+  cir.func @void_record(%data: !v, %tag: !i) -> !i {
+    %local = cir.alloca "record" align(8) : !cir.ptr<!record>
+    %dataField = cir.get_member %local[0] {name = "data"} : !cir.ptr<!record> -> !vv
+    %tagField = cir.get_member %local[1] {name = "tag"} : !cir.ptr<!record> -> !p
+    cir.store %data, %dataField : !v, !vv
+    cir.store %tag, %tagField : !i, !p
+    %savedData = cir.load %dataField : !vv, !v
+    %typed = cir.cast bitcast %savedData : !v -> !p
+    %number = cir.load %typed : !p, !i
+    %savedTag = cir.load %tagField : !p, !i
+    %result = cir.add %number, %savedTag : !i
+    cir.return %result : !i
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t void_record(void* v1, int32_t v2) {
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69645265636f7264 v3;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69645265636f7264* v4;
+// CHECK-NEXT:   uint64_t v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   void** v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   uint64_t v11;
+// CHECK-NEXT:   int32_t* v12;
+// CHECK-NEXT:   void* v13;
+// CHECK-NEXT:   uint64_t v14;
+// CHECK-NEXT:   int32_t* v15;
+// CHECK-NEXT:   int32_t v16;
+// CHECK-NEXT:   int32_t v17;
+// CHECK-NEXT:   uint32_t v18;
+// CHECK-NEXT:   uint32_t v19;
+// CHECK-NEXT:   uint32_t v20;
+// CHECK-NEXT:   int32_t v21;
+// CHECK-NEXT:   ;
+// CHECK-NEXT:   v4 = &v3;
+// CHECK-NEXT:   v5 = offsetof(struct circc_record_7374727563742e566f69645265636f7264, circc_field_0);
+// CHECK-NEXT:   v6 = (uint64_t) v4;
+// CHECK-NEXT:   v7 = v6 + v5;
+// CHECK-NEXT:   v8 = (void**) v7;
+// CHECK-NEXT:   v9 = offsetof(struct circc_record_7374727563742e566f69645265636f7264, circc_field_1);
+// CHECK-NEXT:   v10 = (uint64_t) v4;
+// CHECK-NEXT:   v11 = v10 + v9;
+// CHECK-NEXT:   v12 = (int32_t*) v11;
+// CHECK-NEXT:   *v8 = v1;
+// CHECK-NEXT:   *v12 = v2;
+// CHECK-NEXT:   v13 = *v8;
+// CHECK-NEXT:   v14 = (uint64_t) v13;
+// CHECK-NEXT:   v15 = (int32_t*) v14;
+// CHECK-NEXT:   v16 = *v15;
+// CHECK-NEXT:   v17 = *v12;
+// CHECK-NEXT:   v18 = (uint32_t) v16;
+// CHECK-NEXT:   v19 = (uint32_t) v17;
+// CHECK-NEXT:   v20 = v18 + v19;
+// CHECK-NEXT:   v21 = v20 <= 2147483647 ? (int32_t) v20 : -1 - (int32_t) ((uint32_t) (~v20));
+// CHECK-NEXT:   return v21;
+// CHECK-NEXT: }
+
+  // Address transport only, including the unused conversion. The flat64 bridge
+  // must preserve a misaligned address without a typed dereference. The frontend
+  // may erase its discarded source cast; this handwritten input retains it.
+  cir.func @void_misaligned(%data: !v) -> !v {
+    %discarded = cir.cast bitcast %data : !v -> !p
+    %typed = cir.cast bitcast %data : !v -> !d
+    %result = cir.cast bitcast %typed : !d -> !v
+    cir.return %result : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_misaligned(void* v1) {
+// CHECK-NEXT:   uint64_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   uint64_t v4;
+// CHECK-NEXT:   double* v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   void* v7;
+// CHECK-NEXT:   v2 = (uint64_t) v1;
+// CHECK-NEXT:   v3 = (int32_t*) v2;
+// CHECK-NEXT:   v4 = (uint64_t) v1;
+// CHECK-NEXT:   v5 = (double*) v4;
+// CHECK-NEXT:   v6 = (uint64_t) v5;
+// CHECK-NEXT:   v7 = (void*) v6;
+// CHECK-NEXT:   return v7;
+// CHECK-NEXT: }
+
+  // Only pointers to VoidOpaque exist. Its definition and by-value storage do not.
+  cir.func @void_opaque_scope(%flag: !i, %data: !v) -> !v {
+    %selected = cir.scope {
+      %typed = cir.cast bitcast %data : !v -> !op
+      %null = cir.const #cir.ptr<null> : !op
+      %condition = cir.cast int_to_bool %flag : !i -> !cir.bool
+      %choice = cir.ternary(%condition, true {
+        cir.yield %typed : !op
+      }, false {
+        cir.yield %null : !op
+      }) : (!cir.bool) -> !op
+      cir.yield %choice : !op
+    } : !op
+    %result = cir.cast bitcast %selected : !op -> !v
+    cir.return %result : !v
+  }
+// CHECK-NOT: {{.}}
+// CHECK: void* void_opaque_scope(int32_t v1, void* v2) {
+// CHECK-NEXT:   uint64_t v3;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v4;
+// CHECK-NEXT:   bool v5;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v6;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v7;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   void* v10;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v11;
+// CHECK-NEXT:   struct circc_record_7374727563742e566f69644f7061717565* v12;
+// CHECK-NEXT:   goto label2;
+// CHECK-NEXT: label2:
+// CHECK-NEXT:   v3 = (uint64_t) v2;
+// CHECK-NEXT:   v4 = (struct circc_record_7374727563742e566f69644f7061717565*) v3;
+// CHECK-NEXT:   v5 = (bool) v1;
+// CHECK-NEXT:   if (v5) {
+// CHECK-NEXT:     goto label3;
+// CHECK-NEXT:   } else {
+// CHECK-NEXT:     goto label4;
+// CHECK-NEXT:   }
+// CHECK-NEXT: label3:
+// CHECK-NEXT:   v6 = (struct circc_record_7374727563742e566f69644f7061717565*) v4;
+// CHECK-NEXT:   v11 = v6;
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label4:
+// CHECK-NEXT:   v7 = (struct circc_record_7374727563742e566f69644f7061717565*) NULL;
+// CHECK-NEXT:   v11 = v7;
+// CHECK-NEXT:   goto label5;
+// CHECK-NEXT: label5:
+// CHECK-NEXT:   goto label6;
+// CHECK-NEXT: label6:
+// CHECK-NEXT:   v8 = (struct circc_record_7374727563742e566f69644f7061717565*) v11;
+// CHECK-NEXT:   v12 = v8;
+// CHECK-NEXT:   goto label7;
+// CHECK-NEXT: label7:
+// CHECK-NEXT:   v9 = (uint64_t) v12;
+// CHECK-NEXT:   v10 = (void*) v9;
+// CHECK-NEXT:   return v10;
+// CHECK-NEXT: }
+
+  // NULL may expand to nullptr in C23. Both pointer casts and integer-address
+  // arithmetic must retain an actual pointer operand before conversion.
+  cir.func @void_null_cast() -> !p {
+    %null = cir.const #cir.ptr<null> : !v
+    %result = cir.cast bitcast %null : !v -> !p
+    %typedNull = cir.const #cir.ptr<null> : !p
+    %zero = cir.const #cir.int<0> : !i64
+    %discarded = cir.ptr_stride %typedNull, %zero : (!p, !i64) -> !p
+    cir.return %result : !p
+  }
+// CHECK-NOT: {{.}}
+// CHECK: int32_t* void_null_cast() {
+// CHECK-NEXT:   void* v1;
+// CHECK-NEXT:   uint64_t v2;
+// CHECK-NEXT:   int32_t* v3;
+// CHECK-NEXT:   int64_t v4;
+// CHECK-NEXT:   int32_t* v5;
+// CHECK-NEXT:   uint64_t v6;
+// CHECK-NEXT:   uint64_t v7;
+// CHECK-NEXT:   uint64_t v8;
+// CHECK-NEXT:   uint64_t v9;
+// CHECK-NEXT:   uint64_t v10;
+// CHECK-NEXT:   int32_t* v11;
+// CHECK-NEXT:   v1 = (void*) NULL;
+// CHECK-NEXT:   v2 = (uint64_t) v1;
+// CHECK-NEXT:   v3 = (int32_t*) v2;
+// CHECK-NEXT:   v4 = 0;
+// CHECK-NEXT:   v5 = (int32_t*) NULL;
+// CHECK-NEXT:   v6 = (uint64_t) v5;
+// CHECK-NEXT:   v7 = (uint64_t) v4;
+// CHECK-NEXT:   v8 = 4;
+// CHECK-NEXT:   v9 = v7 * v8;
+// CHECK-NEXT:   v10 = v6 + v9;
+// CHECK-NEXT:   v11 = (int32_t*) v10;
+// CHECK-NEXT:   return v3;
+// CHECK-NEXT: }
+}
+// CHECK-NOT: {{.}}

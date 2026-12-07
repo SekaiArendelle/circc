@@ -57,6 +57,9 @@ mlir::FailureOr<mlir::Type> convertTypeImpl(mlir::Type type,
                          "supported");
       return mlir::failure();
     }
+    if (mlir::isa<cir::VoidType>(pointer.getPointee()))
+      return mlir::emitc::PointerType::get(
+          mlir::emitc::OpaqueType::get(builder.getContext(), "void"));
     auto pointee = convertTypeImpl(pointer.getPointee(), context, builder,
                                    /*allowIncomplete=*/true);
     if (mlir::failed(pointee))

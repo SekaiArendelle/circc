@@ -43,9 +43,8 @@ bool isSupportedScalar(mlir::Type type) {
            llvm::is_contained({8U, 16U, 32U, 64U}, integer.getWidth());
   if (mlir::isa<cir::BoolType, cir::SingleType, cir::DoubleType>(type))
     return true;
-  if (auto pointer = mlir::dyn_cast<cir::PointerType>(type))
-    return !pointer.getAddrSpace() &&
-           circc::detail::isSupportedStorageType(pointer.getPointee());
+  if (mlir::isa<cir::PointerType>(type))
+    return circc::detail::isSupportedStorageType(type);
   return false;
 }
 
