@@ -1,5 +1,6 @@
 #include "circc/Target/Cpp/CIRToCpp.h"
 
+#include "ArrayLowering.h"
 #include "CppLowering.h"
 #include "PrepareCIR.h"
 #include "RecordLowering.h"
@@ -501,6 +502,8 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
     return global.emitError(
         "global constructors and destructors are not yet supported");
   uint64_t alignment = naturalAlignment(global.getSymType());
+  if (auto array = mlir::dyn_cast<cir::ArrayType>(global.getSymType()))
+    alignment = naturalAlignment(array.getElementType());
   if (global.getAlignment() &&
       (alignment == 0 || *global.getAlignment() > alignment))
     return global.emitError("over-aligned globals are not representable by "
@@ -510,7 +513,10 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
   if (global.getConstant() && mlir::isa<cir::PointerType>(global.getSymType()))
     return global.emitError("constant pointer globals are not yet supported");
 
-  auto type = convertType(global.getSymType(), global, builder);
+  auto type = mlir::isa<cir::ArrayType>(global.getSymType())
+                  ? circc::detail::convertArrayStorageType(global.getSymType(),
+                                                           global, builder)
+                  : convertType(global.getSymType(), global, builder);
   if (mlir::failed(type))
     return mlir::failure();
 
@@ -527,8 +533,11 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
   if (global.getConstant())
     state.addAttribute("const_specifier", builder.getUnitAttr());
   if (auto initialValue = global.getInitialValue()) {
-    auto converted = convertConstantAttribute(*initialValue, *type, global,
-                                              builder, "global initializer");
+    auto converted =
+        mlir::isa<cir::ArrayType>(global.getSymType())
+            ? circc::detail::convertArrayGlobalInitializer(global, builder)
+            : convertConstantAttribute(*initialValue, *type, global, builder,
+                                       "global initializer");
     if (mlir::failed(converted))
       return mlir::failure();
     state.addAttribute("initial_value", *converted);
@@ -542,6 +551,9 @@ lowerOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
                llvm::DenseMap<mlir::Value, mlir::Value> &values,
                llvm::DenseMap<mlir::Value, mlir::Value> &addressedObjects,
                const llvm::DenseMap<mlir::Block *, mlir::Block *> &blocks) {
+  if (auto result =
+          circc::detail::lowerArrayOperation(operation, builder, values))
+    return *result;
   if (auto constant = mlir::dyn_cast<cir::ConstantOp>(operation))
     return lowerConstant(constant, builder, values);
   if (auto alloca = mlir::dyn_cast<cir::AllocaOp>(operation))

@@ -94,6 +94,15 @@ aligned objects; endpoint checks do not validate provenance or aliasing. Functio
 pointer endpoints, other bitcasts, broader pointer reinterpretation/load models,
 and pointer/integer casts remain unsupported.
 
+Fixed one-dimensional arrays of fundamental integer, boolean, float, and double
+elements support uninitialized local storage, canonical zero-initialized global
+definitions, and external declarations. Extents and total storage bytes must be
+positive and fit in signed 64 bits; storage uses natural element alignment.
+Array decay and element-address operations yield ordinary element pointers.
+Element-address calculations use the same flat 64-bit address profile as pointer
+arithmetic, without runtime bounds checks. Runtime indices must be 64-bit;
+direct 8/16/32-bit integer literals are also supported.
+
 Named, flat records with scalar/pointer fields become C-compatible `struct`
 declarations. Out-of-line nonvirtual methods and custom constructors become
 ordinary functions with explicit object pointers. Supported operations include
@@ -117,9 +126,11 @@ lexical fallthrough, and branch arguments. Break targets the nearest loop or
 switch; continue targets a loop body across intervening switches. Range cases,
 statements before cases, and indirect case labels remain unsupported.
 
-Nested records by value, arrays, unions, packed or over-aligned layouts, visible
-bitfield operations, nontrivial destruction, other const allocas, dynamic
-allocas, indirect calls, and ABI-specific interfaces remain unsupported.
+Aggregate array values and copies, nonzero array initializers, strings, other
+array shapes, and array record fields remain unsupported. Nested records by
+value, unions, packed or over-aligned layouts, visible bitfield operations,
+nontrivial destruction, other const allocas, dynamic allocas, indirect calls,
+and ABI-specific interfaces remain unsupported.
 Inheritance, virtual dispatch, exceptions, and templates are outside the
 implemented subset. Validation uses the surviving CIR; it cannot recover source
 distinctions erased by the frontend. This is not yet general C++23 coverage.

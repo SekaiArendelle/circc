@@ -1,0 +1,1963 @@
+# Check actual C++23 frontend arrays and complete output in all five modes.
+# REQUIRES: cir-frontend
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -O0 -fclangir -emit-cir %S/Inputs/arrays-input.cpp -o %t.cir
+# RUN: FileCheck %s --check-prefix=CIR --match-full-lines --input-file=%t.cir
+# RUN: %circc translate --input=%t.cir --language=c++17 --output=%t.cpp17.cpp
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp17.cpp
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/arrays-check.c -o %t.cpp17.o0.exe
+# RUN: %t.cpp17.o0.exe
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 %t.cpp17.cpp %S/Inputs/arrays-check.c -o %t.cpp17.o2.exe
+# RUN: %t.cpp17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c++23 --output=%t.cpp23.cpp
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cpp23.cpp
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 %t.cpp23.cpp %S/Inputs/arrays-check.c -o %t.cpp23.o2.exe
+# RUN: %t.cpp23.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c11 --output=%t.c11.c
+# RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c11.c
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 %t.c11.c %S/Inputs/arrays-check.c -o %t.c11.o2.exe
+# RUN: %t.c11.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c17 --output=%t.c17.c
+# RUN: FileCheck %s --check-prefixes=CHECK,CBOOL --match-full-lines --input-file=%t.c17.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 %t.c17.c %S/Inputs/arrays-check.c -o %t.c17.o0.exe
+# RUN: %t.c17.o0.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 %t.c17.c %S/Inputs/arrays-check.c -o %t.c17.o2.exe
+# RUN: %t.c17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c23 --output=%t.c23.c
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.c23.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.c %S/Inputs/arrays-check.c -o %t.c23.o2.exe
+# RUN: %t.c23.o2.exe
+
+# Observe the pinned frontend's natural storage, zero globals, element calls,
+# all primitive element kinds, widened loop index, switch fallthrough, and
+# defined one-past/back address operations. Locations vary with the source path.
+# CIR: !s16i = !cir.int<s, 16>
+# CIR-NEXT: !s32i = !cir.int<s, 32>
+# CIR-NEXT: !s64i = !cir.int<s, 64>
+# CIR-NEXT: !s8i = !cir.int<s, 8>
+# CIR-NEXT: !u16i = !cir.int<u, 16>
+# CIR-NEXT: !u32i = !cir.int<u, 32>
+# CIR-NEXT: !u64i = !cir.int<u, 64>
+# CIR-NEXT: !u8i = !cir.int<u, 8>
+# CIR: cir.global external dso_local @arrays_zero = #cir.zero : !cir.array<!s32i x 3> {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT: cir.global constant external dso_local @arrays_const = #cir.zero : !cir.array<!s32i x 3> {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT: cir.global "private" internal dso_local @_ZL15arrays_internal = #cir.zero : !cir.array<!s32i x 3> {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT: cir.global "private" external @arrays_external : !cir.array<!s32i x 3> {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT: cir.func private @arrays_bump(!cir.ptr<!s32i> {llvm.noundef}, !s32i {llvm.noundef}) -> !s32i loc({{.*}})
+# CIR-NEXT: cir.func no_inline dso_local @arrays_local(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR: %2 = cir.alloca "cells" align(4) : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR: %5 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %6 = cir.get_element %2[%5 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %4, %6 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR: %17 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT: %18 = cir.get_element %2[%17 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %19 = cir.const #cir.int<5> : !s32i loc({{.*}})
+# CIR-NEXT: %20 = cir.call @arrays_bump(%18, %19) : (!cir.ptr<!s32i> {llvm.noundef}, !s32i {llvm.noundef}) -> !s32i loc({{.*}})
+# CIR: cir.func no_inline dso_local @arrays_globals(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR: %3 = cir.get_global @arrays_const : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT: %4 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %4, %2 : !cir.ptr<!s32i>, !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR: %7 = cir.get_global @arrays_zero : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT: %8 = cir.get_element %7[%6 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %9 = cir.load align(4) %8 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %10 = cir.add nsw %9, %5 : !s32i loc({{.*}})
+# CIR-NEXT: cir.store align(4) %10, %8 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR: %13 = cir.get_global @_ZL15arrays_internal : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT: %14 = cir.get_element %13[%12 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %15 = cir.load align(4) %14 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %16 = cir.add nsw %15, %11 : !s32i loc({{.*}})
+# CIR-NEXT: cir.store align(4) %16, %14 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR: %19 = cir.get_global @arrays_external : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT: %20 = cir.get_element %19[%18 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %21 = cir.load align(4) %20 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %22 = cir.add nsw %21, %17 : !s32i loc({{.*}})
+# CIR-NEXT: cir.store align(4) %22, %20 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR: cir.func no_inline dso_local @arrays_primitives() -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR: %1 = cir.alloca "signed8" align(1) : !cir.ptr<!cir.array<!s8i x 2>> loc({{.*}})
+# CIR-NEXT: %2 = cir.alloca "unsigned8" align(1) : !cir.ptr<!cir.array<!u8i x 1>> loc({{.*}})
+# CIR-NEXT: %3 = cir.alloca "signed16" align(2) : !cir.ptr<!cir.array<!s16i x 1>> loc({{.*}})
+# CIR-NEXT: %4 = cir.alloca "unsigned16" align(2) : !cir.ptr<!cir.array<!u16i x 1>> loc({{.*}})
+# CIR-NEXT: %5 = cir.alloca "signed32" align(4) : !cir.ptr<!cir.array<!s32i x 1>> loc({{.*}})
+# CIR-NEXT: %6 = cir.alloca "unsigned32" align(4) : !cir.ptr<!cir.array<!u32i x 1>> loc({{.*}})
+# CIR-NEXT: %7 = cir.alloca "signed64" align(8) : !cir.ptr<!cir.array<!s64i x 1>> loc({{.*}})
+# CIR-NEXT: %8 = cir.alloca "unsigned64" align(8) : !cir.ptr<!cir.array<!u64i x 1>> loc({{.*}})
+# CIR-NEXT: %9 = cir.alloca "booleans" align(1) : !cir.ptr<!cir.array<!cir.bool x 2>> loc({{.*}})
+# CIR-NEXT: %10 = cir.alloca "single" align(4) : !cir.ptr<!cir.array<!cir.float x 1>> loc({{.*}})
+# CIR-NEXT: %11 = cir.alloca "real" align(8) : !cir.ptr<!cir.array<!cir.double x 1>> loc({{.*}})
+# CIR-NEXT: %12 = cir.const #cir.int<-3> : !s8i loc({{.*}})
+# CIR-NEXT: %13 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %14 = cir.get_element %1[%13 : !s64i] : !cir.ptr<!cir.array<!s8i x 2>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT: cir.store align(1) %12, %14 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT: %15 = cir.const #cir.int<4> : !s8i loc({{.*}})
+# CIR-NEXT: %16 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT: %17 = cir.get_element %1[%16 : !s64i] : !cir.ptr<!cir.array<!s8i x 2>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT: cir.store align(1) %15, %17 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT: %18 = cir.const #cir.int<5> : !u8i loc({{.*}})
+# CIR-NEXT: %19 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %20 = cir.get_element %2[%19 : !s64i] : !cir.ptr<!cir.array<!u8i x 1>> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT: cir.store align(1) %18, %20 : !u8i, !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT: %21 = cir.const #cir.int<-6> : !s16i loc({{.*}})
+# CIR-NEXT: %22 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %23 = cir.get_element %3[%22 : !s64i] : !cir.ptr<!cir.array<!s16i x 1>> -> !cir.ptr<!s16i> loc({{.*}})
+# CIR-NEXT: cir.store align(2) %21, %23 : !s16i, !cir.ptr<!s16i> loc({{.*}})
+# CIR-NEXT: %24 = cir.const #cir.int<7> : !u16i loc({{.*}})
+# CIR-NEXT: %25 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %26 = cir.get_element %4[%25 : !s64i] : !cir.ptr<!cir.array<!u16i x 1>> -> !cir.ptr<!u16i> loc({{.*}})
+# CIR-NEXT: cir.store align(2) %24, %26 : !u16i, !cir.ptr<!u16i> loc({{.*}})
+# CIR-NEXT: %27 = cir.const #cir.int<-8> : !s32i loc({{.*}})
+# CIR-NEXT: %28 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %29 = cir.get_element %5[%28 : !s64i] : !cir.ptr<!cir.array<!s32i x 1>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %27, %29 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %30 = cir.const #cir.int<9> : !u32i loc({{.*}})
+# CIR-NEXT: %31 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %32 = cir.get_element %6[%31 : !s64i] : !cir.ptr<!cir.array<!u32i x 1>> -> !cir.ptr<!u32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %30, %32 : !u32i, !cir.ptr<!u32i> loc({{.*}})
+# CIR-NEXT: %33 = cir.const #cir.int<-10> : !s64i loc({{.*}})
+# CIR-NEXT: %34 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %35 = cir.get_element %7[%34 : !s64i] : !cir.ptr<!cir.array<!s64i x 1>> -> !cir.ptr<!s64i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %33, %35 : !s64i, !cir.ptr<!s64i> loc({{.*}})
+# CIR-NEXT: %36 = cir.const #cir.int<11> : !u64i loc({{.*}})
+# CIR-NEXT: %37 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %38 = cir.get_element %8[%37 : !s64i] : !cir.ptr<!cir.array<!u64i x 1>> -> !cir.ptr<!u64i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %36, %38 : !u64i, !cir.ptr<!u64i> loc({{.*}})
+# CIR-NEXT: %39 = cir.const #false loc({{.*}})
+# CIR-NEXT: %40 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %41 = cir.get_element %9[%40 : !s64i] : !cir.ptr<!cir.array<!cir.bool x 2>> -> !cir.ptr<!cir.bool> loc({{.*}})
+# CIR-NEXT: cir.store align(1) %39, %41 : !cir.bool, !cir.ptr<!cir.bool> loc({{.*}})
+# CIR-NEXT: %42 = cir.const #true loc({{.*}})
+# CIR-NEXT: %43 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT: %44 = cir.get_element %9[%43 : !s64i] : !cir.ptr<!cir.array<!cir.bool x 2>> -> !cir.ptr<!cir.bool> loc({{.*}})
+# CIR-NEXT: cir.store align(1) %42, %44 : !cir.bool, !cir.ptr<!cir.bool> loc({{.*}})
+# CIR-NEXT: %45 = cir.const #cir.fp<1.500000e+00> : !cir.float loc({{.*}})
+# CIR-NEXT: %46 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %47 = cir.get_element %10[%46 : !s64i] : !cir.ptr<!cir.array<!cir.float x 1>> -> !cir.ptr<!cir.float> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %45, %47 : !cir.float, !cir.ptr<!cir.float> loc({{.*}})
+# CIR-NEXT: %48 = cir.const #cir.fp<2.500000e+00> : !cir.double loc({{.*}})
+# CIR-NEXT: %49 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %50 = cir.get_element %11[%49 : !s64i] : !cir.ptr<!cir.array<!cir.double x 1>> -> !cir.ptr<!cir.double> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %48, %50 : !cir.double, !cir.ptr<!cir.double> loc({{.*}})
+# CIR: cir.func no_inline dso_local @arrays_control(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR: %2 = cir.alloca "cells" align(4) : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR: cir.for : cond {
+# CIR: %23 = cir.cast integral %22 : !s32i -> !s64i loc({{.*}})
+# CIR-NEXT: %24 = cir.get_element %2[%23 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR: cir.switch(%15 : !s32i) {
+# CIR-NEXT: cir.case(equal, [#cir.int<0> : !s32i]) {
+# CIR: cir.case(equal, [#cir.int<1> : !s32i]) {
+# CIR-NEXT: cir.yield loc({{.*}})
+# CIR-NEXT: } loc({{.*}})
+# CIR-NEXT: cir.case(equal, [#cir.int<2> : !s32i]) {
+# CIR: cir.case(default, []) {
+# CIR: cir.func no_inline dso_local @arrays_addresses(%arg0: !s64i {llvm.noundef} loc({{.*}}), %arg1: !u64i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR: %3 = cir.alloca "cells" align(4) : !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT: %4 = cir.alloca "onePast" align(8) init : !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %5 = cir.alloca "last" align(8) init : !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %6 = cir.alloca "liveAgain" align(8) init : !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %7 = cir.alloca "score" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR: %8 = cir.const #cir.int<7> : !s32i loc({{.*}})
+# CIR-NEXT: %9 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT: %10 = cir.get_element %3[%9 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %8, %10 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %11 = cir.const #cir.int<11> : !s32i loc({{.*}})
+# CIR-NEXT: %12 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT: %13 = cir.get_element %3[%12 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %11, %13 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %14 = cir.const #cir.int<13> : !s32i loc({{.*}})
+# CIR-NEXT: %15 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT: %16 = cir.get_element %3[%15 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(4) %14, %16 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %17 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %18 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT: %19 = cir.ptr_stride %17, %18 : (!cir.ptr<!s32i>, !s32i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %19, %4 : !cir.ptr<!s32i>, !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %20 = cir.load align(8) %4 : !cir.ptr<!cir.ptr<!s32i>>, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %21 = cir.const #cir.int<-1> : !s32i loc({{.*}})
+# CIR-NEXT: %22 = cir.ptr_stride %20, %21 : (!cir.ptr<!s32i>, !s32i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %22, %5 : !cir.ptr<!s32i>, !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %23 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %24 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT: %25 = cir.ptr_stride %23, %24 : (!cir.ptr<!s32i>, !s32i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %26 = cir.const #cir.int<-1> : !s32i loc({{.*}})
+# CIR-NEXT: %27 = cir.ptr_stride %25, %26 : (!cir.ptr<!s32i>, !s32i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: cir.store align(8) %27, %6 : !cir.ptr<!s32i>, !cir.ptr<!cir.ptr<!s32i>> loc({{.*}})
+# CIR-NEXT: %28 = cir.load align(8) %4 : !cir.ptr<!cir.ptr<!s32i>>, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %29 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %30 = cir.ptr_diff %28, %29 : !cir.ptr<!s32i> -> !s64i loc({{.*}})
+# CIR-NEXT: %31 = cir.const #cir.int<3> : !s64i loc({{.*}})
+# CIR-NEXT: %32 = cir.cmp eq %30, %31 : !s64i loc({{.*}})
+# CIR-NEXT: %33 = cir.cast bool_to_int %32 : !cir.bool -> !s32i loc({{.*}})
+# CIR: %36 = cir.ptr_diff %34, %35 : !cir.ptr<!s32i> -> !s64i loc({{.*}})
+# CIR-NEXT: %37 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT: %38 = cir.cmp eq %36, %37 : !s64i loc({{.*}})
+# CIR-NEXT: %39 = cir.cast bool_to_int %38 : !cir.bool -> !s32i loc({{.*}})
+# CIR: %43 = cir.ptr_diff %41, %42 : !cir.ptr<!s32i> -> !s64i loc({{.*}})
+# CIR-NEXT: %44 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT: %45 = cir.cmp eq %43, %44 : !s64i loc({{.*}})
+# CIR-NEXT: %46 = cir.cast bool_to_int %45 : !cir.bool -> !s32i loc({{.*}})
+# CIR: %48 = cir.load align(8) %0 : !cir.ptr<!s64i>, !s64i loc({{.*}})
+# CIR-NEXT: %49 = cir.get_element %3[%48 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %50 = cir.load align(4) %49 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %51 = cir.load align(8) %1 : !cir.ptr<!u64i>, !u64i loc({{.*}})
+# CIR-NEXT: %52 = cir.get_element %3[%51 : !u64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %53 = cir.load align(4) %52 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %54 = cir.add nsw %50, %53 : !s32i loc({{.*}})
+# CIR-NEXT: %55 = cir.load deref align(8) %5 : !cir.ptr<!cir.ptr<!s32i>>, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %56 = cir.load align(4) %55 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT: %57 = cir.add nsw %54, %56 : !s32i loc({{.*}})
+# CIR-NEXT: %58 = cir.load deref align(8) %6 : !cir.ptr<!cir.ptr<!s32i>>, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT: %59 = cir.load align(4) %58 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+
+# CHECK-NOT: {{.}}
+# CHECK: #include <stdint.h>
+# CBOOL-NEXT: #include <stdbool.h>
+# CHECK-NEXT: int32_t arrays_zero[3] = {0};
+# CHECK-NEXT: extern const int32_t arrays_const[3] = {0};
+# CHECK-NEXT: static int32_t _ZL15arrays_internal[3] = {0};
+# CHECK-NEXT: extern int32_t arrays_external[3];
+# CHECK-NEXT: int32_t arrays_bump(int32_t*, int32_t);
+
+# CHECK-NOT: {{.}}
+# CHECK: int32_t arrays_local(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t v6[3];
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8;
+# CHECK-NEXT:   int32_t v9;
+# CHECK-NEXT:   int64_t v10;
+# CHECK-NEXT:   int32_t* v11;
+# CHECK-NEXT:   uint64_t v12;
+# CHECK-NEXT:   uint64_t v13;
+# CHECK-NEXT:   uint64_t v14;
+# CHECK-NEXT:   uint64_t v15;
+# CHECK-NEXT:   uint64_t v16;
+# CHECK-NEXT:   int32_t* v17;
+# CHECK-NEXT:   int32_t v18;
+# CHECK-NEXT:   int32_t v19;
+# CHECK-NEXT:   uint32_t v20;
+# CHECK-NEXT:   uint32_t v21;
+# CHECK-NEXT:   uint32_t v22;
+# CHECK-NEXT:   int32_t v23;
+# CHECK-NEXT:   int64_t v24;
+# CHECK-NEXT:   int32_t* v25;
+# CHECK-NEXT:   uint64_t v26;
+# CHECK-NEXT:   uint64_t v27;
+# CHECK-NEXT:   uint64_t v28;
+# CHECK-NEXT:   uint64_t v29;
+# CHECK-NEXT:   uint64_t v30;
+# CHECK-NEXT:   int32_t* v31;
+# CHECK-NEXT:   int32_t v32;
+# CHECK-NEXT:   int32_t v33;
+# CHECK-NEXT:   uint32_t v34;
+# CHECK-NEXT:   uint32_t v35;
+# CHECK-NEXT:   uint32_t v36;
+# CHECK-NEXT:   int32_t v37;
+# CHECK-NEXT:   int64_t v38;
+# CHECK-NEXT:   int32_t* v39;
+# CHECK-NEXT:   uint64_t v40;
+# CHECK-NEXT:   uint64_t v41;
+# CHECK-NEXT:   uint64_t v42;
+# CHECK-NEXT:   uint64_t v43;
+# CHECK-NEXT:   uint64_t v44;
+# CHECK-NEXT:   int32_t* v45;
+# CHECK-NEXT:   int64_t v46;
+# CHECK-NEXT:   int32_t* v47;
+# CHECK-NEXT:   uint64_t v48;
+# CHECK-NEXT:   uint64_t v49;
+# CHECK-NEXT:   uint64_t v50;
+# CHECK-NEXT:   uint64_t v51;
+# CHECK-NEXT:   uint64_t v52;
+# CHECK-NEXT:   int32_t* v53;
+# CHECK-NEXT:   int32_t v54;
+# CHECK-NEXT:   int32_t v55;
+# CHECK-NEXT:   int64_t v56;
+# CHECK-NEXT:   int32_t* v57;
+# CHECK-NEXT:   uint64_t v58;
+# CHECK-NEXT:   uint64_t v59;
+# CHECK-NEXT:   uint64_t v60;
+# CHECK-NEXT:   uint64_t v61;
+# CHECK-NEXT:   uint64_t v62;
+# CHECK-NEXT:   int32_t* v63;
+# CHECK-NEXT:   int32_t v64;
+# CHECK-NEXT:   int64_t v65;
+# CHECK-NEXT:   int32_t* v66;
+# CHECK-NEXT:   uint64_t v67;
+# CHECK-NEXT:   uint64_t v68;
+# CHECK-NEXT:   uint64_t v69;
+# CHECK-NEXT:   uint64_t v70;
+# CHECK-NEXT:   uint64_t v71;
+# CHECK-NEXT:   int32_t* v72;
+# CHECK-NEXT:   int32_t v73;
+# CHECK-NEXT:   uint32_t v74;
+# CHECK-NEXT:   uint32_t v75;
+# CHECK-NEXT:   uint32_t v76;
+# CHECK-NEXT:   int32_t v77;
+# CHECK-NEXT:   int64_t v78;
+# CHECK-NEXT:   int32_t* v79;
+# CHECK-NEXT:   uint64_t v80;
+# CHECK-NEXT:   uint64_t v81;
+# CHECK-NEXT:   uint64_t v82;
+# CHECK-NEXT:   uint64_t v83;
+# CHECK-NEXT:   uint64_t v84;
+# CHECK-NEXT:   int32_t* v85;
+# CHECK-NEXT:   int32_t v86;
+# CHECK-NEXT:   uint32_t v87;
+# CHECK-NEXT:   uint32_t v88;
+# CHECK-NEXT:   uint32_t v89;
+# CHECK-NEXT:   int32_t v90;
+# CHECK-NEXT:   int32_t v91;
+# CHECK-NEXT:   uint32_t v92;
+# CHECK-NEXT:   uint32_t v93;
+# CHECK-NEXT:   uint32_t v94;
+# CHECK-NEXT:   int32_t v95;
+# CHECK-NEXT:   int32_t v96;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v8 = &v7;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   v9 = v2;
+# CHECK-NEXT:   v10 = 0;
+# CHECK-NEXT:   v11 = (int32_t*) v6;
+# CHECK-NEXT:   v12 = (uint64_t) v11;
+# CHECK-NEXT:   v13 = (uint64_t) v10;
+# CHECK-NEXT:   v14 = 4;
+# CHECK-NEXT:   v15 = v13 * v14;
+# CHECK-NEXT:   v16 = v12 + v15;
+# CHECK-NEXT:   v17 = (int32_t*) v16;
+# CHECK-NEXT:   *v17 = v9;
+# CHECK-NEXT:   v18 = v2;
+# CHECK-NEXT:   v19 = 2;
+# CHECK-NEXT:   v20 = (uint32_t) v18;
+# CHECK-NEXT:   v21 = (uint32_t) v19;
+# CHECK-NEXT:   v22 = v20 + v21;
+# CHECK-NEXT:   v23 = v22 <= 2147483647 ? (int32_t) v22 : -1 - (int32_t) ((uint32_t) (~v22));
+# CHECK-NEXT:   v24 = 1;
+# CHECK-NEXT:   v25 = (int32_t*) v6;
+# CHECK-NEXT:   v26 = (uint64_t) v25;
+# CHECK-NEXT:   v27 = (uint64_t) v24;
+# CHECK-NEXT:   v28 = 4;
+# CHECK-NEXT:   v29 = v27 * v28;
+# CHECK-NEXT:   v30 = v26 + v29;
+# CHECK-NEXT:   v31 = (int32_t*) v30;
+# CHECK-NEXT:   *v31 = v23;
+# CHECK-NEXT:   v32 = v2;
+# CHECK-NEXT:   v33 = 1;
+# CHECK-NEXT:   v34 = (uint32_t) v32;
+# CHECK-NEXT:   v35 = (uint32_t) v33;
+# CHECK-NEXT:   v36 = v34 - v35;
+# CHECK-NEXT:   v37 = v36 <= 2147483647 ? (int32_t) v36 : -1 - (int32_t) ((uint32_t) (~v36));
+# CHECK-NEXT:   v38 = 2;
+# CHECK-NEXT:   v39 = (int32_t*) v6;
+# CHECK-NEXT:   v40 = (uint64_t) v39;
+# CHECK-NEXT:   v41 = (uint64_t) v38;
+# CHECK-NEXT:   v42 = 4;
+# CHECK-NEXT:   v43 = v41 * v42;
+# CHECK-NEXT:   v44 = v40 + v43;
+# CHECK-NEXT:   v45 = (int32_t*) v44;
+# CHECK-NEXT:   *v45 = v37;
+# CHECK-NEXT:   v46 = 1;
+# CHECK-NEXT:   v47 = (int32_t*) v6;
+# CHECK-NEXT:   v48 = (uint64_t) v47;
+# CHECK-NEXT:   v49 = (uint64_t) v46;
+# CHECK-NEXT:   v50 = 4;
+# CHECK-NEXT:   v51 = v49 * v50;
+# CHECK-NEXT:   v52 = v48 + v51;
+# CHECK-NEXT:   v53 = (int32_t*) v52;
+# CHECK-NEXT:   v54 = 5;
+# CHECK-NEXT:   v55 = arrays_bump(v53, v54);
+# CHECK-NEXT:   v7 = v55;
+# CHECK-NEXT:   v56 = 0;
+# CHECK-NEXT:   v57 = (int32_t*) v6;
+# CHECK-NEXT:   v58 = (uint64_t) v57;
+# CHECK-NEXT:   v59 = (uint64_t) v56;
+# CHECK-NEXT:   v60 = 4;
+# CHECK-NEXT:   v61 = v59 * v60;
+# CHECK-NEXT:   v62 = v58 + v61;
+# CHECK-NEXT:   v63 = (int32_t*) v62;
+# CHECK-NEXT:   v64 = *v63;
+# CHECK-NEXT:   v65 = 1;
+# CHECK-NEXT:   v66 = (int32_t*) v6;
+# CHECK-NEXT:   v67 = (uint64_t) v66;
+# CHECK-NEXT:   v68 = (uint64_t) v65;
+# CHECK-NEXT:   v69 = 4;
+# CHECK-NEXT:   v70 = v68 * v69;
+# CHECK-NEXT:   v71 = v67 + v70;
+# CHECK-NEXT:   v72 = (int32_t*) v71;
+# CHECK-NEXT:   v73 = *v72;
+# CHECK-NEXT:   v74 = (uint32_t) v64;
+# CHECK-NEXT:   v75 = (uint32_t) v73;
+# CHECK-NEXT:   v76 = v74 + v75;
+# CHECK-NEXT:   v77 = v76 <= 2147483647 ? (int32_t) v76 : -1 - (int32_t) ((uint32_t) (~v76));
+# CHECK-NEXT:   v78 = 2;
+# CHECK-NEXT:   v79 = (int32_t*) v6;
+# CHECK-NEXT:   v80 = (uint64_t) v79;
+# CHECK-NEXT:   v81 = (uint64_t) v78;
+# CHECK-NEXT:   v82 = 4;
+# CHECK-NEXT:   v83 = v81 * v82;
+# CHECK-NEXT:   v84 = v80 + v83;
+# CHECK-NEXT:   v85 = (int32_t*) v84;
+# CHECK-NEXT:   v86 = *v85;
+# CHECK-NEXT:   v87 = (uint32_t) v77;
+# CHECK-NEXT:   v88 = (uint32_t) v86;
+# CHECK-NEXT:   v89 = v87 + v88;
+# CHECK-NEXT:   v90 = v89 <= 2147483647 ? (int32_t) v89 : -1 - (int32_t) ((uint32_t) (~v89));
+# CHECK-NEXT:   v91 = v7;
+# CHECK-NEXT:   v92 = (uint32_t) v90;
+# CHECK-NEXT:   v93 = (uint32_t) v91;
+# CHECK-NEXT:   v94 = v92 + v93;
+# CHECK-NEXT:   v95 = v94 <= 2147483647 ? (int32_t) v94 : -1 - (int32_t) ((uint32_t) (~v94));
+# CHECK-NEXT:   v4 = v95;
+# CHECK-NEXT:   v96 = v4;
+# CHECK-NEXT:   return v96;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: int32_t arrays_globals(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t* v6;
+# CHECK-NEXT:   int32_t** v7;
+# CHECK-NEXT:   int32_t* v8;
+# CHECK-NEXT:   int32_t v9;
+# CHECK-NEXT:   int64_t v10;
+# CHECK-NEXT:   int32_t* v11;
+# CHECK-NEXT:   uint64_t v12;
+# CHECK-NEXT:   uint64_t v13;
+# CHECK-NEXT:   uint64_t v14;
+# CHECK-NEXT:   uint64_t v15;
+# CHECK-NEXT:   uint64_t v16;
+# CHECK-NEXT:   int32_t* v17;
+# CHECK-NEXT:   int32_t v18;
+# CHECK-NEXT:   uint32_t v19;
+# CHECK-NEXT:   uint32_t v20;
+# CHECK-NEXT:   uint32_t v21;
+# CHECK-NEXT:   int32_t v22;
+# CHECK-NEXT:   int32_t v23;
+# CHECK-NEXT:   int64_t v24;
+# CHECK-NEXT:   int32_t* v25;
+# CHECK-NEXT:   uint64_t v26;
+# CHECK-NEXT:   uint64_t v27;
+# CHECK-NEXT:   uint64_t v28;
+# CHECK-NEXT:   uint64_t v29;
+# CHECK-NEXT:   uint64_t v30;
+# CHECK-NEXT:   int32_t* v31;
+# CHECK-NEXT:   int32_t v32;
+# CHECK-NEXT:   uint32_t v33;
+# CHECK-NEXT:   uint32_t v34;
+# CHECK-NEXT:   uint32_t v35;
+# CHECK-NEXT:   int32_t v36;
+# CHECK-NEXT:   int32_t v37;
+# CHECK-NEXT:   int64_t v38;
+# CHECK-NEXT:   int32_t* v39;
+# CHECK-NEXT:   uint64_t v40;
+# CHECK-NEXT:   uint64_t v41;
+# CHECK-NEXT:   uint64_t v42;
+# CHECK-NEXT:   uint64_t v43;
+# CHECK-NEXT:   uint64_t v44;
+# CHECK-NEXT:   int32_t* v45;
+# CHECK-NEXT:   int32_t v46;
+# CHECK-NEXT:   uint32_t v47;
+# CHECK-NEXT:   uint32_t v48;
+# CHECK-NEXT:   uint32_t v49;
+# CHECK-NEXT:   int32_t v50;
+# CHECK-NEXT:   int64_t v51;
+# CHECK-NEXT:   int32_t* v52;
+# CHECK-NEXT:   uint64_t v53;
+# CHECK-NEXT:   uint64_t v54;
+# CHECK-NEXT:   uint64_t v55;
+# CHECK-NEXT:   uint64_t v56;
+# CHECK-NEXT:   uint64_t v57;
+# CHECK-NEXT:   int32_t* v58;
+# CHECK-NEXT:   int32_t v59;
+# CHECK-NEXT:   int64_t v60;
+# CHECK-NEXT:   int32_t* v61;
+# CHECK-NEXT:   uint64_t v62;
+# CHECK-NEXT:   uint64_t v63;
+# CHECK-NEXT:   uint64_t v64;
+# CHECK-NEXT:   uint64_t v65;
+# CHECK-NEXT:   uint64_t v66;
+# CHECK-NEXT:   int32_t* v67;
+# CHECK-NEXT:   int32_t v68;
+# CHECK-NEXT:   uint32_t v69;
+# CHECK-NEXT:   uint32_t v70;
+# CHECK-NEXT:   uint32_t v71;
+# CHECK-NEXT:   int32_t v72;
+# CHECK-NEXT:   int64_t v73;
+# CHECK-NEXT:   int32_t* v74;
+# CHECK-NEXT:   uint64_t v75;
+# CHECK-NEXT:   uint64_t v76;
+# CHECK-NEXT:   uint64_t v77;
+# CHECK-NEXT:   uint64_t v78;
+# CHECK-NEXT:   uint64_t v79;
+# CHECK-NEXT:   int32_t* v80;
+# CHECK-NEXT:   int32_t v81;
+# CHECK-NEXT:   uint32_t v82;
+# CHECK-NEXT:   uint32_t v83;
+# CHECK-NEXT:   uint32_t v84;
+# CHECK-NEXT:   int32_t v85;
+# CHECK-NEXT:   int64_t v86;
+# CHECK-NEXT:   int32_t* v87;
+# CHECK-NEXT:   uint64_t v88;
+# CHECK-NEXT:   uint64_t v89;
+# CHECK-NEXT:   uint64_t v90;
+# CHECK-NEXT:   uint64_t v91;
+# CHECK-NEXT:   uint64_t v92;
+# CHECK-NEXT:   int32_t* v93;
+# CHECK-NEXT:   int32_t v94;
+# CHECK-NEXT:   uint32_t v95;
+# CHECK-NEXT:   uint32_t v96;
+# CHECK-NEXT:   uint32_t v97;
+# CHECK-NEXT:   int32_t v98;
+# CHECK-NEXT:   int64_t v99;
+# CHECK-NEXT:   int32_t* v100;
+# CHECK-NEXT:   uint64_t v101;
+# CHECK-NEXT:   uint64_t v102;
+# CHECK-NEXT:   uint64_t v103;
+# CHECK-NEXT:   uint64_t v104;
+# CHECK-NEXT:   uint64_t v105;
+# CHECK-NEXT:   int32_t* v106;
+# CHECK-NEXT:   int32_t v107;
+# CHECK-NEXT:   uint32_t v108;
+# CHECK-NEXT:   uint32_t v109;
+# CHECK-NEXT:   uint32_t v110;
+# CHECK-NEXT:   int32_t v111;
+# CHECK-NEXT:   int64_t v112;
+# CHECK-NEXT:   int32_t* v113;
+# CHECK-NEXT:   uint64_t v114;
+# CHECK-NEXT:   uint64_t v115;
+# CHECK-NEXT:   uint64_t v116;
+# CHECK-NEXT:   uint64_t v117;
+# CHECK-NEXT:   uint64_t v118;
+# CHECK-NEXT:   int32_t* v119;
+# CHECK-NEXT:   int32_t v120;
+# CHECK-NEXT:   uint32_t v121;
+# CHECK-NEXT:   uint32_t v122;
+# CHECK-NEXT:   uint32_t v123;
+# CHECK-NEXT:   int32_t v124;
+# CHECK-NEXT:   int64_t v125;
+# CHECK-NEXT:   int32_t* v126;
+# CHECK-NEXT:   uint64_t v127;
+# CHECK-NEXT:   uint64_t v128;
+# CHECK-NEXT:   uint64_t v129;
+# CHECK-NEXT:   uint64_t v130;
+# CHECK-NEXT:   uint64_t v131;
+# CHECK-NEXT:   int32_t* v132;
+# CHECK-NEXT:   int32_t v133;
+# CHECK-NEXT:   uint32_t v134;
+# CHECK-NEXT:   uint32_t v135;
+# CHECK-NEXT:   uint32_t v136;
+# CHECK-NEXT:   int32_t v137;
+# CHECK-NEXT:   int64_t v138;
+# CHECK-NEXT:   int32_t* v139;
+# CHECK-NEXT:   uint64_t v140;
+# CHECK-NEXT:   uint64_t v141;
+# CHECK-NEXT:   uint64_t v142;
+# CHECK-NEXT:   uint64_t v143;
+# CHECK-NEXT:   uint64_t v144;
+# CHECK-NEXT:   int32_t* v145;
+# CHECK-NEXT:   int32_t v146;
+# CHECK-NEXT:   uint32_t v147;
+# CHECK-NEXT:   uint32_t v148;
+# CHECK-NEXT:   uint32_t v149;
+# CHECK-NEXT:   int32_t v150;
+# CHECK-NEXT:   int32_t v151;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v7 = &v6;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   v8 = (int32_t*) arrays_const;
+# CHECK-NEXT:   v6 = v8;
+# CHECK-NEXT:   v9 = v2;
+# CHECK-NEXT:   v10 = 1;
+# CHECK-NEXT:   v11 = (int32_t*) arrays_zero;
+# CHECK-NEXT:   v12 = (uint64_t) v11;
+# CHECK-NEXT:   v13 = (uint64_t) v10;
+# CHECK-NEXT:   v14 = 4;
+# CHECK-NEXT:   v15 = v13 * v14;
+# CHECK-NEXT:   v16 = v12 + v15;
+# CHECK-NEXT:   v17 = (int32_t*) v16;
+# CHECK-NEXT:   v18 = *v17;
+# CHECK-NEXT:   v19 = (uint32_t) v18;
+# CHECK-NEXT:   v20 = (uint32_t) v9;
+# CHECK-NEXT:   v21 = v19 + v20;
+# CHECK-NEXT:   v22 = v21 <= 2147483647 ? (int32_t) v21 : -1 - (int32_t) ((uint32_t) (~v21));
+# CHECK-NEXT:   *v17 = v22;
+# CHECK-NEXT:   v23 = 2;
+# CHECK-NEXT:   v24 = 1;
+# CHECK-NEXT:   v25 = (int32_t*) _ZL15arrays_internal;
+# CHECK-NEXT:   v26 = (uint64_t) v25;
+# CHECK-NEXT:   v27 = (uint64_t) v24;
+# CHECK-NEXT:   v28 = 4;
+# CHECK-NEXT:   v29 = v27 * v28;
+# CHECK-NEXT:   v30 = v26 + v29;
+# CHECK-NEXT:   v31 = (int32_t*) v30;
+# CHECK-NEXT:   v32 = *v31;
+# CHECK-NEXT:   v33 = (uint32_t) v32;
+# CHECK-NEXT:   v34 = (uint32_t) v23;
+# CHECK-NEXT:   v35 = v33 + v34;
+# CHECK-NEXT:   v36 = v35 <= 2147483647 ? (int32_t) v35 : -1 - (int32_t) ((uint32_t) (~v35));
+# CHECK-NEXT:   *v31 = v36;
+# CHECK-NEXT:   v37 = v2;
+# CHECK-NEXT:   v38 = 2;
+# CHECK-NEXT:   v39 = (int32_t*) arrays_external;
+# CHECK-NEXT:   v40 = (uint64_t) v39;
+# CHECK-NEXT:   v41 = (uint64_t) v38;
+# CHECK-NEXT:   v42 = 4;
+# CHECK-NEXT:   v43 = v41 * v42;
+# CHECK-NEXT:   v44 = v40 + v43;
+# CHECK-NEXT:   v45 = (int32_t*) v44;
+# CHECK-NEXT:   v46 = *v45;
+# CHECK-NEXT:   v47 = (uint32_t) v46;
+# CHECK-NEXT:   v48 = (uint32_t) v37;
+# CHECK-NEXT:   v49 = v47 + v48;
+# CHECK-NEXT:   v50 = v49 <= 2147483647 ? (int32_t) v49 : -1 - (int32_t) ((uint32_t) (~v49));
+# CHECK-NEXT:   *v45 = v50;
+# CHECK-NEXT:   v51 = 0;
+# CHECK-NEXT:   v52 = (int32_t*) arrays_zero;
+# CHECK-NEXT:   v53 = (uint64_t) v52;
+# CHECK-NEXT:   v54 = (uint64_t) v51;
+# CHECK-NEXT:   v55 = 4;
+# CHECK-NEXT:   v56 = v54 * v55;
+# CHECK-NEXT:   v57 = v53 + v56;
+# CHECK-NEXT:   v58 = (int32_t*) v57;
+# CHECK-NEXT:   v59 = *v58;
+# CHECK-NEXT:   v60 = 1;
+# CHECK-NEXT:   v61 = (int32_t*) arrays_zero;
+# CHECK-NEXT:   v62 = (uint64_t) v61;
+# CHECK-NEXT:   v63 = (uint64_t) v60;
+# CHECK-NEXT:   v64 = 4;
+# CHECK-NEXT:   v65 = v63 * v64;
+# CHECK-NEXT:   v66 = v62 + v65;
+# CHECK-NEXT:   v67 = (int32_t*) v66;
+# CHECK-NEXT:   v68 = *v67;
+# CHECK-NEXT:   v69 = (uint32_t) v59;
+# CHECK-NEXT:   v70 = (uint32_t) v68;
+# CHECK-NEXT:   v71 = v69 + v70;
+# CHECK-NEXT:   v72 = v71 <= 2147483647 ? (int32_t) v71 : -1 - (int32_t) ((uint32_t) (~v71));
+# CHECK-NEXT:   v73 = 2;
+# CHECK-NEXT:   v74 = (int32_t*) arrays_zero;
+# CHECK-NEXT:   v75 = (uint64_t) v74;
+# CHECK-NEXT:   v76 = (uint64_t) v73;
+# CHECK-NEXT:   v77 = 4;
+# CHECK-NEXT:   v78 = v76 * v77;
+# CHECK-NEXT:   v79 = v75 + v78;
+# CHECK-NEXT:   v80 = (int32_t*) v79;
+# CHECK-NEXT:   v81 = *v80;
+# CHECK-NEXT:   v82 = (uint32_t) v72;
+# CHECK-NEXT:   v83 = (uint32_t) v81;
+# CHECK-NEXT:   v84 = v82 + v83;
+# CHECK-NEXT:   v85 = v84 <= 2147483647 ? (int32_t) v84 : -1 - (int32_t) ((uint32_t) (~v84));
+# CHECK-NEXT:   v86 = 0;
+# CHECK-NEXT:   v87 = (int32_t*) _ZL15arrays_internal;
+# CHECK-NEXT:   v88 = (uint64_t) v87;
+# CHECK-NEXT:   v89 = (uint64_t) v86;
+# CHECK-NEXT:   v90 = 4;
+# CHECK-NEXT:   v91 = v89 * v90;
+# CHECK-NEXT:   v92 = v88 + v91;
+# CHECK-NEXT:   v93 = (int32_t*) v92;
+# CHECK-NEXT:   v94 = *v93;
+# CHECK-NEXT:   v95 = (uint32_t) v85;
+# CHECK-NEXT:   v96 = (uint32_t) v94;
+# CHECK-NEXT:   v97 = v95 + v96;
+# CHECK-NEXT:   v98 = v97 <= 2147483647 ? (int32_t) v97 : -1 - (int32_t) ((uint32_t) (~v97));
+# CHECK-NEXT:   v99 = 1;
+# CHECK-NEXT:   v100 = (int32_t*) _ZL15arrays_internal;
+# CHECK-NEXT:   v101 = (uint64_t) v100;
+# CHECK-NEXT:   v102 = (uint64_t) v99;
+# CHECK-NEXT:   v103 = 4;
+# CHECK-NEXT:   v104 = v102 * v103;
+# CHECK-NEXT:   v105 = v101 + v104;
+# CHECK-NEXT:   v106 = (int32_t*) v105;
+# CHECK-NEXT:   v107 = *v106;
+# CHECK-NEXT:   v108 = (uint32_t) v98;
+# CHECK-NEXT:   v109 = (uint32_t) v107;
+# CHECK-NEXT:   v110 = v108 + v109;
+# CHECK-NEXT:   v111 = v110 <= 2147483647 ? (int32_t) v110 : -1 - (int32_t) ((uint32_t) (~v110));
+# CHECK-NEXT:   v112 = 2;
+# CHECK-NEXT:   v113 = (int32_t*) _ZL15arrays_internal;
+# CHECK-NEXT:   v114 = (uint64_t) v113;
+# CHECK-NEXT:   v115 = (uint64_t) v112;
+# CHECK-NEXT:   v116 = 4;
+# CHECK-NEXT:   v117 = v115 * v116;
+# CHECK-NEXT:   v118 = v114 + v117;
+# CHECK-NEXT:   v119 = (int32_t*) v118;
+# CHECK-NEXT:   v120 = *v119;
+# CHECK-NEXT:   v121 = (uint32_t) v111;
+# CHECK-NEXT:   v122 = (uint32_t) v120;
+# CHECK-NEXT:   v123 = v121 + v122;
+# CHECK-NEXT:   v124 = v123 <= 2147483647 ? (int32_t) v123 : -1 - (int32_t) ((uint32_t) (~v123));
+# CHECK-NEXT:   v125 = 2;
+# CHECK-NEXT:   v126 = (int32_t*) arrays_external;
+# CHECK-NEXT:   v127 = (uint64_t) v126;
+# CHECK-NEXT:   v128 = (uint64_t) v125;
+# CHECK-NEXT:   v129 = 4;
+# CHECK-NEXT:   v130 = v128 * v129;
+# CHECK-NEXT:   v131 = v127 + v130;
+# CHECK-NEXT:   v132 = (int32_t*) v131;
+# CHECK-NEXT:   v133 = *v132;
+# CHECK-NEXT:   v134 = (uint32_t) v124;
+# CHECK-NEXT:   v135 = (uint32_t) v133;
+# CHECK-NEXT:   v136 = v134 + v135;
+# CHECK-NEXT:   v137 = v136 <= 2147483647 ? (int32_t) v136 : -1 - (int32_t) ((uint32_t) (~v136));
+# CHECK-NEXT:   v138 = 0;
+# CHECK-NEXT:   v139 = v6;
+# CHECK-NEXT:   v140 = (uint64_t) v139;
+# CHECK-NEXT:   v141 = (uint64_t) v138;
+# CHECK-NEXT:   v142 = 4;
+# CHECK-NEXT:   v143 = v141 * v142;
+# CHECK-NEXT:   v144 = v140 + v143;
+# CHECK-NEXT:   v145 = (int32_t*) v144;
+# CHECK-NEXT:   v146 = *v145;
+# CHECK-NEXT:   v147 = (uint32_t) v137;
+# CHECK-NEXT:   v148 = (uint32_t) v146;
+# CHECK-NEXT:   v149 = v147 + v148;
+# CHECK-NEXT:   v150 = v149 <= 2147483647 ? (int32_t) v149 : -1 - (int32_t) ((uint32_t) (~v149));
+# CHECK-NEXT:   v4 = v150;
+# CHECK-NEXT:   v151 = v4;
+# CHECK-NEXT:   return v151;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: int32_t arrays_primitives() {
+# CHECK-NEXT:   int32_t v1;
+# CHECK-NEXT:   int32_t* v2;
+# CHECK-NEXT:   int8_t v3[2];
+# CHECK-NEXT:   uint8_t v4[1];
+# CHECK-NEXT:   int16_t v5[1];
+# CHECK-NEXT:   uint16_t v6[1];
+# CHECK-NEXT:   int32_t v7[1];
+# CHECK-NEXT:   uint32_t v8[1];
+# CHECK-NEXT:   int64_t v9[1];
+# CHECK-NEXT:   uint64_t v10[1];
+# CHECK-NEXT:   bool v11[2];
+# CHECK-NEXT:   float v12[1];
+# CHECK-NEXT:   double v13[1];
+# CHECK-NEXT:   int8_t v14;
+# CHECK-NEXT:   int64_t v15;
+# CHECK-NEXT:   int8_t* v16;
+# CHECK-NEXT:   uint64_t v17;
+# CHECK-NEXT:   uint64_t v18;
+# CHECK-NEXT:   uint64_t v19;
+# CHECK-NEXT:   int8_t* v20;
+# CHECK-NEXT:   int8_t v21;
+# CHECK-NEXT:   int64_t v22;
+# CHECK-NEXT:   int8_t* v23;
+# CHECK-NEXT:   uint64_t v24;
+# CHECK-NEXT:   uint64_t v25;
+# CHECK-NEXT:   uint64_t v26;
+# CHECK-NEXT:   int8_t* v27;
+# CHECK-NEXT:   uint8_t v28;
+# CHECK-NEXT:   int64_t v29;
+# CHECK-NEXT:   uint8_t* v30;
+# CHECK-NEXT:   uint64_t v31;
+# CHECK-NEXT:   uint64_t v32;
+# CHECK-NEXT:   uint64_t v33;
+# CHECK-NEXT:   uint8_t* v34;
+# CHECK-NEXT:   int16_t v35;
+# CHECK-NEXT:   int64_t v36;
+# CHECK-NEXT:   int16_t* v37;
+# CHECK-NEXT:   uint64_t v38;
+# CHECK-NEXT:   uint64_t v39;
+# CHECK-NEXT:   uint64_t v40;
+# CHECK-NEXT:   uint64_t v41;
+# CHECK-NEXT:   uint64_t v42;
+# CHECK-NEXT:   int16_t* v43;
+# CHECK-NEXT:   uint16_t v44;
+# CHECK-NEXT:   int64_t v45;
+# CHECK-NEXT:   uint16_t* v46;
+# CHECK-NEXT:   uint64_t v47;
+# CHECK-NEXT:   uint64_t v48;
+# CHECK-NEXT:   uint64_t v49;
+# CHECK-NEXT:   uint64_t v50;
+# CHECK-NEXT:   uint64_t v51;
+# CHECK-NEXT:   uint16_t* v52;
+# CHECK-NEXT:   int32_t v53;
+# CHECK-NEXT:   int64_t v54;
+# CHECK-NEXT:   int32_t* v55;
+# CHECK-NEXT:   uint64_t v56;
+# CHECK-NEXT:   uint64_t v57;
+# CHECK-NEXT:   uint64_t v58;
+# CHECK-NEXT:   uint64_t v59;
+# CHECK-NEXT:   uint64_t v60;
+# CHECK-NEXT:   int32_t* v61;
+# CHECK-NEXT:   uint32_t v62;
+# CHECK-NEXT:   int64_t v63;
+# CHECK-NEXT:   uint32_t* v64;
+# CHECK-NEXT:   uint64_t v65;
+# CHECK-NEXT:   uint64_t v66;
+# CHECK-NEXT:   uint64_t v67;
+# CHECK-NEXT:   uint64_t v68;
+# CHECK-NEXT:   uint64_t v69;
+# CHECK-NEXT:   uint32_t* v70;
+# CHECK-NEXT:   int64_t v71;
+# CHECK-NEXT:   int64_t v72;
+# CHECK-NEXT:   int64_t* v73;
+# CHECK-NEXT:   uint64_t v74;
+# CHECK-NEXT:   uint64_t v75;
+# CHECK-NEXT:   uint64_t v76;
+# CHECK-NEXT:   uint64_t v77;
+# CHECK-NEXT:   uint64_t v78;
+# CHECK-NEXT:   int64_t* v79;
+# CHECK-NEXT:   uint64_t v80;
+# CHECK-NEXT:   int64_t v81;
+# CHECK-NEXT:   uint64_t* v82;
+# CHECK-NEXT:   uint64_t v83;
+# CHECK-NEXT:   uint64_t v84;
+# CHECK-NEXT:   uint64_t v85;
+# CHECK-NEXT:   uint64_t v86;
+# CHECK-NEXT:   uint64_t v87;
+# CHECK-NEXT:   uint64_t* v88;
+# CHECK-NEXT:   bool v89;
+# CHECK-NEXT:   int64_t v90;
+# CHECK-NEXT:   bool* v91;
+# CHECK-NEXT:   uint64_t v92;
+# CHECK-NEXT:   uint64_t v93;
+# CHECK-NEXT:   uint64_t v94;
+# CHECK-NEXT:   bool* v95;
+# CHECK-NEXT:   bool v96;
+# CHECK-NEXT:   int64_t v97;
+# CHECK-NEXT:   bool* v98;
+# CHECK-NEXT:   uint64_t v99;
+# CHECK-NEXT:   uint64_t v100;
+# CHECK-NEXT:   uint64_t v101;
+# CHECK-NEXT:   bool* v102;
+# CHECK-NEXT:   float v103;
+# CHECK-NEXT:   int64_t v104;
+# CHECK-NEXT:   float* v105;
+# CHECK-NEXT:   uint64_t v106;
+# CHECK-NEXT:   uint64_t v107;
+# CHECK-NEXT:   uint64_t v108;
+# CHECK-NEXT:   uint64_t v109;
+# CHECK-NEXT:   uint64_t v110;
+# CHECK-NEXT:   float* v111;
+# CHECK-NEXT:   double v112;
+# CHECK-NEXT:   int64_t v113;
+# CHECK-NEXT:   double* v114;
+# CHECK-NEXT:   uint64_t v115;
+# CHECK-NEXT:   uint64_t v116;
+# CHECK-NEXT:   uint64_t v117;
+# CHECK-NEXT:   uint64_t v118;
+# CHECK-NEXT:   uint64_t v119;
+# CHECK-NEXT:   double* v120;
+# CHECK-NEXT:   int64_t v121;
+# CHECK-NEXT:   int8_t* v122;
+# CHECK-NEXT:   uint64_t v123;
+# CHECK-NEXT:   uint64_t v124;
+# CHECK-NEXT:   uint64_t v125;
+# CHECK-NEXT:   int8_t* v126;
+# CHECK-NEXT:   int8_t v127;
+# CHECK-NEXT:   uint32_t v128;
+# CHECK-NEXT:   int32_t v129;
+# CHECK-NEXT:   int64_t v130;
+# CHECK-NEXT:   int8_t* v131;
+# CHECK-NEXT:   uint64_t v132;
+# CHECK-NEXT:   uint64_t v133;
+# CHECK-NEXT:   uint64_t v134;
+# CHECK-NEXT:   int8_t* v135;
+# CHECK-NEXT:   int8_t v136;
+# CHECK-NEXT:   uint32_t v137;
+# CHECK-NEXT:   int32_t v138;
+# CHECK-NEXT:   uint32_t v139;
+# CHECK-NEXT:   uint32_t v140;
+# CHECK-NEXT:   uint32_t v141;
+# CHECK-NEXT:   int32_t v142;
+# CHECK-NEXT:   int64_t v143;
+# CHECK-NEXT:   uint8_t* v144;
+# CHECK-NEXT:   uint64_t v145;
+# CHECK-NEXT:   uint64_t v146;
+# CHECK-NEXT:   uint64_t v147;
+# CHECK-NEXT:   uint8_t* v148;
+# CHECK-NEXT:   uint8_t v149;
+# CHECK-NEXT:   uint32_t v150;
+# CHECK-NEXT:   int32_t v151;
+# CHECK-NEXT:   uint32_t v152;
+# CHECK-NEXT:   uint32_t v153;
+# CHECK-NEXT:   uint32_t v154;
+# CHECK-NEXT:   int32_t v155;
+# CHECK-NEXT:   int64_t v156;
+# CHECK-NEXT:   int16_t* v157;
+# CHECK-NEXT:   uint64_t v158;
+# CHECK-NEXT:   uint64_t v159;
+# CHECK-NEXT:   uint64_t v160;
+# CHECK-NEXT:   uint64_t v161;
+# CHECK-NEXT:   uint64_t v162;
+# CHECK-NEXT:   int16_t* v163;
+# CHECK-NEXT:   int16_t v164;
+# CHECK-NEXT:   uint32_t v165;
+# CHECK-NEXT:   int32_t v166;
+# CHECK-NEXT:   uint32_t v167;
+# CHECK-NEXT:   uint32_t v168;
+# CHECK-NEXT:   uint32_t v169;
+# CHECK-NEXT:   int32_t v170;
+# CHECK-NEXT:   int64_t v171;
+# CHECK-NEXT:   uint16_t* v172;
+# CHECK-NEXT:   uint64_t v173;
+# CHECK-NEXT:   uint64_t v174;
+# CHECK-NEXT:   uint64_t v175;
+# CHECK-NEXT:   uint64_t v176;
+# CHECK-NEXT:   uint64_t v177;
+# CHECK-NEXT:   uint16_t* v178;
+# CHECK-NEXT:   uint16_t v179;
+# CHECK-NEXT:   uint32_t v180;
+# CHECK-NEXT:   int32_t v181;
+# CHECK-NEXT:   uint32_t v182;
+# CHECK-NEXT:   uint32_t v183;
+# CHECK-NEXT:   uint32_t v184;
+# CHECK-NEXT:   int32_t v185;
+# CHECK-NEXT:   int64_t v186;
+# CHECK-NEXT:   int32_t* v187;
+# CHECK-NEXT:   uint64_t v188;
+# CHECK-NEXT:   uint64_t v189;
+# CHECK-NEXT:   uint64_t v190;
+# CHECK-NEXT:   uint64_t v191;
+# CHECK-NEXT:   uint64_t v192;
+# CHECK-NEXT:   int32_t* v193;
+# CHECK-NEXT:   int32_t v194;
+# CHECK-NEXT:   uint32_t v195;
+# CHECK-NEXT:   uint32_t v196;
+# CHECK-NEXT:   uint32_t v197;
+# CHECK-NEXT:   int32_t v198;
+# CHECK-NEXT:   int64_t v199;
+# CHECK-NEXT:   uint32_t* v200;
+# CHECK-NEXT:   uint64_t v201;
+# CHECK-NEXT:   uint64_t v202;
+# CHECK-NEXT:   uint64_t v203;
+# CHECK-NEXT:   uint64_t v204;
+# CHECK-NEXT:   uint64_t v205;
+# CHECK-NEXT:   uint32_t* v206;
+# CHECK-NEXT:   uint32_t v207;
+# CHECK-NEXT:   int32_t v208;
+# CHECK-NEXT:   uint32_t v209;
+# CHECK-NEXT:   uint32_t v210;
+# CHECK-NEXT:   uint32_t v211;
+# CHECK-NEXT:   int32_t v212;
+# CHECK-NEXT:   int64_t v213;
+# CHECK-NEXT:   int64_t* v214;
+# CHECK-NEXT:   uint64_t v215;
+# CHECK-NEXT:   uint64_t v216;
+# CHECK-NEXT:   uint64_t v217;
+# CHECK-NEXT:   uint64_t v218;
+# CHECK-NEXT:   uint64_t v219;
+# CHECK-NEXT:   int64_t* v220;
+# CHECK-NEXT:   int64_t v221;
+# CHECK-NEXT:   uint32_t v222;
+# CHECK-NEXT:   int32_t v223;
+# CHECK-NEXT:   uint32_t v224;
+# CHECK-NEXT:   uint32_t v225;
+# CHECK-NEXT:   uint32_t v226;
+# CHECK-NEXT:   int32_t v227;
+# CHECK-NEXT:   int64_t v228;
+# CHECK-NEXT:   uint64_t* v229;
+# CHECK-NEXT:   uint64_t v230;
+# CHECK-NEXT:   uint64_t v231;
+# CHECK-NEXT:   uint64_t v232;
+# CHECK-NEXT:   uint64_t v233;
+# CHECK-NEXT:   uint64_t v234;
+# CHECK-NEXT:   uint64_t* v235;
+# CHECK-NEXT:   uint64_t v236;
+# CHECK-NEXT:   uint32_t v237;
+# CHECK-NEXT:   int32_t v238;
+# CHECK-NEXT:   uint32_t v239;
+# CHECK-NEXT:   uint32_t v240;
+# CHECK-NEXT:   uint32_t v241;
+# CHECK-NEXT:   int32_t v242;
+# CHECK-NEXT:   int64_t v243;
+# CHECK-NEXT:   bool* v244;
+# CHECK-NEXT:   uint64_t v245;
+# CHECK-NEXT:   uint64_t v246;
+# CHECK-NEXT:   uint64_t v247;
+# CHECK-NEXT:   bool* v248;
+# CHECK-NEXT:   bool v249;
+# CHECK-NEXT:   int32_t v250;
+# CHECK-NEXT:   uint32_t v251;
+# CHECK-NEXT:   uint32_t v252;
+# CHECK-NEXT:   uint32_t v253;
+# CHECK-NEXT:   int32_t v254;
+# CHECK-NEXT:   int64_t v255;
+# CHECK-NEXT:   bool* v256;
+# CHECK-NEXT:   uint64_t v257;
+# CHECK-NEXT:   uint64_t v258;
+# CHECK-NEXT:   uint64_t v259;
+# CHECK-NEXT:   bool* v260;
+# CHECK-NEXT:   bool v261;
+# CHECK-NEXT:   int32_t v262;
+# CHECK-NEXT:   uint32_t v263;
+# CHECK-NEXT:   uint32_t v264;
+# CHECK-NEXT:   uint32_t v265;
+# CHECK-NEXT:   int32_t v266;
+# CHECK-NEXT:   int64_t v267;
+# CHECK-NEXT:   float* v268;
+# CHECK-NEXT:   uint64_t v269;
+# CHECK-NEXT:   uint64_t v270;
+# CHECK-NEXT:   uint64_t v271;
+# CHECK-NEXT:   uint64_t v272;
+# CHECK-NEXT:   uint64_t v273;
+# CHECK-NEXT:   float* v274;
+# CHECK-NEXT:   float v275;
+# CHECK-NEXT:   double v276;
+# CHECK-NEXT:   int64_t v277;
+# CHECK-NEXT:   double* v278;
+# CHECK-NEXT:   uint64_t v279;
+# CHECK-NEXT:   uint64_t v280;
+# CHECK-NEXT:   uint64_t v281;
+# CHECK-NEXT:   uint64_t v282;
+# CHECK-NEXT:   uint64_t v283;
+# CHECK-NEXT:   double* v284;
+# CHECK-NEXT:   double v285;
+# CHECK-NEXT:   double v286;
+# CHECK-NEXT:   int32_t v287;
+# CHECK-NEXT:   uint32_t v288;
+# CHECK-NEXT:   uint32_t v289;
+# CHECK-NEXT:   uint32_t v290;
+# CHECK-NEXT:   int32_t v291;
+# CHECK-NEXT:   int32_t v292;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v2 = &v1;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v14 = -3;
+# CHECK-NEXT:   v15 = 0;
+# CHECK-NEXT:   v16 = (int8_t*) v3;
+# CHECK-NEXT:   v17 = (uint64_t) v16;
+# CHECK-NEXT:   v18 = (uint64_t) v15;
+# CHECK-NEXT:   v19 = v17 + v18;
+# CHECK-NEXT:   v20 = (int8_t*) v19;
+# CHECK-NEXT:   *v20 = v14;
+# CHECK-NEXT:   v21 = 4;
+# CHECK-NEXT:   v22 = 1;
+# CHECK-NEXT:   v23 = (int8_t*) v3;
+# CHECK-NEXT:   v24 = (uint64_t) v23;
+# CHECK-NEXT:   v25 = (uint64_t) v22;
+# CHECK-NEXT:   v26 = v24 + v25;
+# CHECK-NEXT:   v27 = (int8_t*) v26;
+# CHECK-NEXT:   *v27 = v21;
+# CHECK-NEXT:   v28 = 5;
+# CHECK-NEXT:   v29 = 0;
+# CHECK-NEXT:   v30 = (uint8_t*) v4;
+# CHECK-NEXT:   v31 = (uint64_t) v30;
+# CHECK-NEXT:   v32 = (uint64_t) v29;
+# CHECK-NEXT:   v33 = v31 + v32;
+# CHECK-NEXT:   v34 = (uint8_t*) v33;
+# CHECK-NEXT:   *v34 = v28;
+# CHECK-NEXT:   v35 = -6;
+# CHECK-NEXT:   v36 = 0;
+# CHECK-NEXT:   v37 = (int16_t*) v5;
+# CHECK-NEXT:   v38 = (uint64_t) v37;
+# CHECK-NEXT:   v39 = (uint64_t) v36;
+# CHECK-NEXT:   v40 = 2;
+# CHECK-NEXT:   v41 = v39 * v40;
+# CHECK-NEXT:   v42 = v38 + v41;
+# CHECK-NEXT:   v43 = (int16_t*) v42;
+# CHECK-NEXT:   *v43 = v35;
+# CHECK-NEXT:   v44 = 7;
+# CHECK-NEXT:   v45 = 0;
+# CHECK-NEXT:   v46 = (uint16_t*) v6;
+# CHECK-NEXT:   v47 = (uint64_t) v46;
+# CHECK-NEXT:   v48 = (uint64_t) v45;
+# CHECK-NEXT:   v49 = 2;
+# CHECK-NEXT:   v50 = v48 * v49;
+# CHECK-NEXT:   v51 = v47 + v50;
+# CHECK-NEXT:   v52 = (uint16_t*) v51;
+# CHECK-NEXT:   *v52 = v44;
+# CHECK-NEXT:   v53 = -8;
+# CHECK-NEXT:   v54 = 0;
+# CHECK-NEXT:   v55 = (int32_t*) v7;
+# CHECK-NEXT:   v56 = (uint64_t) v55;
+# CHECK-NEXT:   v57 = (uint64_t) v54;
+# CHECK-NEXT:   v58 = 4;
+# CHECK-NEXT:   v59 = v57 * v58;
+# CHECK-NEXT:   v60 = v56 + v59;
+# CHECK-NEXT:   v61 = (int32_t*) v60;
+# CHECK-NEXT:   *v61 = v53;
+# CHECK-NEXT:   v62 = 9;
+# CHECK-NEXT:   v63 = 0;
+# CHECK-NEXT:   v64 = (uint32_t*) v8;
+# CHECK-NEXT:   v65 = (uint64_t) v64;
+# CHECK-NEXT:   v66 = (uint64_t) v63;
+# CHECK-NEXT:   v67 = 4;
+# CHECK-NEXT:   v68 = v66 * v67;
+# CHECK-NEXT:   v69 = v65 + v68;
+# CHECK-NEXT:   v70 = (uint32_t*) v69;
+# CHECK-NEXT:   *v70 = v62;
+# CHECK-NEXT:   v71 = -10;
+# CHECK-NEXT:   v72 = 0;
+# CHECK-NEXT:   v73 = (int64_t*) v9;
+# CHECK-NEXT:   v74 = (uint64_t) v73;
+# CHECK-NEXT:   v75 = (uint64_t) v72;
+# CHECK-NEXT:   v76 = 8;
+# CHECK-NEXT:   v77 = v75 * v76;
+# CHECK-NEXT:   v78 = v74 + v77;
+# CHECK-NEXT:   v79 = (int64_t*) v78;
+# CHECK-NEXT:   *v79 = v71;
+# CHECK-NEXT:   v80 = 11;
+# CHECK-NEXT:   v81 = 0;
+# CHECK-NEXT:   v82 = (uint64_t*) v10;
+# CHECK-NEXT:   v83 = (uint64_t) v82;
+# CHECK-NEXT:   v84 = (uint64_t) v81;
+# CHECK-NEXT:   v85 = 8;
+# CHECK-NEXT:   v86 = v84 * v85;
+# CHECK-NEXT:   v87 = v83 + v86;
+# CHECK-NEXT:   v88 = (uint64_t*) v87;
+# CHECK-NEXT:   *v88 = v80;
+# CHECK-NEXT:   v89 = false;
+# CHECK-NEXT:   v90 = 0;
+# CHECK-NEXT:   v91 = (bool*) v11;
+# CHECK-NEXT:   v92 = (uint64_t) v91;
+# CHECK-NEXT:   v93 = (uint64_t) v90;
+# CHECK-NEXT:   v94 = v92 + v93;
+# CHECK-NEXT:   v95 = (bool*) v94;
+# CHECK-NEXT:   *v95 = v89;
+# CHECK-NEXT:   v96 = true;
+# CHECK-NEXT:   v97 = 1;
+# CHECK-NEXT:   v98 = (bool*) v11;
+# CHECK-NEXT:   v99 = (uint64_t) v98;
+# CHECK-NEXT:   v100 = (uint64_t) v97;
+# CHECK-NEXT:   v101 = v99 + v100;
+# CHECK-NEXT:   v102 = (bool*) v101;
+# CHECK-NEXT:   *v102 = v96;
+# CHECK-NEXT:   v103 = 1.500000000e+00f;
+# CHECK-NEXT:   v104 = 0;
+# CHECK-NEXT:   v105 = (float*) v12;
+# CHECK-NEXT:   v106 = (uint64_t) v105;
+# CHECK-NEXT:   v107 = (uint64_t) v104;
+# CHECK-NEXT:   v108 = 4;
+# CHECK-NEXT:   v109 = v107 * v108;
+# CHECK-NEXT:   v110 = v106 + v109;
+# CHECK-NEXT:   v111 = (float*) v110;
+# CHECK-NEXT:   *v111 = v103;
+# CHECK-NEXT:   v112 = 2.50000000000000000e+00;
+# CHECK-NEXT:   v113 = 0;
+# CHECK-NEXT:   v114 = (double*) v13;
+# CHECK-NEXT:   v115 = (uint64_t) v114;
+# CHECK-NEXT:   v116 = (uint64_t) v113;
+# CHECK-NEXT:   v117 = 8;
+# CHECK-NEXT:   v118 = v116 * v117;
+# CHECK-NEXT:   v119 = v115 + v118;
+# CHECK-NEXT:   v120 = (double*) v119;
+# CHECK-NEXT:   *v120 = v112;
+# CHECK-NEXT:   v121 = 0;
+# CHECK-NEXT:   v122 = (int8_t*) v3;
+# CHECK-NEXT:   v123 = (uint64_t) v122;
+# CHECK-NEXT:   v124 = (uint64_t) v121;
+# CHECK-NEXT:   v125 = v123 + v124;
+# CHECK-NEXT:   v126 = (int8_t*) v125;
+# CHECK-NEXT:   v127 = *v126;
+# CHECK-NEXT:   v128 = (uint32_t) v127;
+# CHECK-NEXT:   v129 = v128 <= 2147483647 ? (int32_t) v128 : -1 - (int32_t) ((uint32_t) (~v128));
+# CHECK-NEXT:   v130 = 1;
+# CHECK-NEXT:   v131 = (int8_t*) v3;
+# CHECK-NEXT:   v132 = (uint64_t) v131;
+# CHECK-NEXT:   v133 = (uint64_t) v130;
+# CHECK-NEXT:   v134 = v132 + v133;
+# CHECK-NEXT:   v135 = (int8_t*) v134;
+# CHECK-NEXT:   v136 = *v135;
+# CHECK-NEXT:   v137 = (uint32_t) v136;
+# CHECK-NEXT:   v138 = v137 <= 2147483647 ? (int32_t) v137 : -1 - (int32_t) ((uint32_t) (~v137));
+# CHECK-NEXT:   v139 = (uint32_t) v129;
+# CHECK-NEXT:   v140 = (uint32_t) v138;
+# CHECK-NEXT:   v141 = v139 + v140;
+# CHECK-NEXT:   v142 = v141 <= 2147483647 ? (int32_t) v141 : -1 - (int32_t) ((uint32_t) (~v141));
+# CHECK-NEXT:   v143 = 0;
+# CHECK-NEXT:   v144 = (uint8_t*) v4;
+# CHECK-NEXT:   v145 = (uint64_t) v144;
+# CHECK-NEXT:   v146 = (uint64_t) v143;
+# CHECK-NEXT:   v147 = v145 + v146;
+# CHECK-NEXT:   v148 = (uint8_t*) v147;
+# CHECK-NEXT:   v149 = *v148;
+# CHECK-NEXT:   v150 = (uint32_t) v149;
+# CHECK-NEXT:   v151 = v150 <= 2147483647 ? (int32_t) v150 : -1 - (int32_t) ((uint32_t) (~v150));
+# CHECK-NEXT:   v152 = (uint32_t) v142;
+# CHECK-NEXT:   v153 = (uint32_t) v151;
+# CHECK-NEXT:   v154 = v152 + v153;
+# CHECK-NEXT:   v155 = v154 <= 2147483647 ? (int32_t) v154 : -1 - (int32_t) ((uint32_t) (~v154));
+# CHECK-NEXT:   v156 = 0;
+# CHECK-NEXT:   v157 = (int16_t*) v5;
+# CHECK-NEXT:   v158 = (uint64_t) v157;
+# CHECK-NEXT:   v159 = (uint64_t) v156;
+# CHECK-NEXT:   v160 = 2;
+# CHECK-NEXT:   v161 = v159 * v160;
+# CHECK-NEXT:   v162 = v158 + v161;
+# CHECK-NEXT:   v163 = (int16_t*) v162;
+# CHECK-NEXT:   v164 = *v163;
+# CHECK-NEXT:   v165 = (uint32_t) v164;
+# CHECK-NEXT:   v166 = v165 <= 2147483647 ? (int32_t) v165 : -1 - (int32_t) ((uint32_t) (~v165));
+# CHECK-NEXT:   v167 = (uint32_t) v155;
+# CHECK-NEXT:   v168 = (uint32_t) v166;
+# CHECK-NEXT:   v169 = v167 + v168;
+# CHECK-NEXT:   v170 = v169 <= 2147483647 ? (int32_t) v169 : -1 - (int32_t) ((uint32_t) (~v169));
+# CHECK-NEXT:   v171 = 0;
+# CHECK-NEXT:   v172 = (uint16_t*) v6;
+# CHECK-NEXT:   v173 = (uint64_t) v172;
+# CHECK-NEXT:   v174 = (uint64_t) v171;
+# CHECK-NEXT:   v175 = 2;
+# CHECK-NEXT:   v176 = v174 * v175;
+# CHECK-NEXT:   v177 = v173 + v176;
+# CHECK-NEXT:   v178 = (uint16_t*) v177;
+# CHECK-NEXT:   v179 = *v178;
+# CHECK-NEXT:   v180 = (uint32_t) v179;
+# CHECK-NEXT:   v181 = v180 <= 2147483647 ? (int32_t) v180 : -1 - (int32_t) ((uint32_t) (~v180));
+# CHECK-NEXT:   v182 = (uint32_t) v170;
+# CHECK-NEXT:   v183 = (uint32_t) v181;
+# CHECK-NEXT:   v184 = v182 + v183;
+# CHECK-NEXT:   v185 = v184 <= 2147483647 ? (int32_t) v184 : -1 - (int32_t) ((uint32_t) (~v184));
+# CHECK-NEXT:   v186 = 0;
+# CHECK-NEXT:   v187 = (int32_t*) v7;
+# CHECK-NEXT:   v188 = (uint64_t) v187;
+# CHECK-NEXT:   v189 = (uint64_t) v186;
+# CHECK-NEXT:   v190 = 4;
+# CHECK-NEXT:   v191 = v189 * v190;
+# CHECK-NEXT:   v192 = v188 + v191;
+# CHECK-NEXT:   v193 = (int32_t*) v192;
+# CHECK-NEXT:   v194 = *v193;
+# CHECK-NEXT:   v195 = (uint32_t) v185;
+# CHECK-NEXT:   v196 = (uint32_t) v194;
+# CHECK-NEXT:   v197 = v195 + v196;
+# CHECK-NEXT:   v198 = v197 <= 2147483647 ? (int32_t) v197 : -1 - (int32_t) ((uint32_t) (~v197));
+# CHECK-NEXT:   v199 = 0;
+# CHECK-NEXT:   v200 = (uint32_t*) v8;
+# CHECK-NEXT:   v201 = (uint64_t) v200;
+# CHECK-NEXT:   v202 = (uint64_t) v199;
+# CHECK-NEXT:   v203 = 4;
+# CHECK-NEXT:   v204 = v202 * v203;
+# CHECK-NEXT:   v205 = v201 + v204;
+# CHECK-NEXT:   v206 = (uint32_t*) v205;
+# CHECK-NEXT:   v207 = *v206;
+# CHECK-NEXT:   v208 = v207 <= 2147483647 ? (int32_t) v207 : -1 - (int32_t) ((uint32_t) (~v207));
+# CHECK-NEXT:   v209 = (uint32_t) v198;
+# CHECK-NEXT:   v210 = (uint32_t) v208;
+# CHECK-NEXT:   v211 = v209 + v210;
+# CHECK-NEXT:   v212 = v211 <= 2147483647 ? (int32_t) v211 : -1 - (int32_t) ((uint32_t) (~v211));
+# CHECK-NEXT:   v213 = 0;
+# CHECK-NEXT:   v214 = (int64_t*) v9;
+# CHECK-NEXT:   v215 = (uint64_t) v214;
+# CHECK-NEXT:   v216 = (uint64_t) v213;
+# CHECK-NEXT:   v217 = 8;
+# CHECK-NEXT:   v218 = v216 * v217;
+# CHECK-NEXT:   v219 = v215 + v218;
+# CHECK-NEXT:   v220 = (int64_t*) v219;
+# CHECK-NEXT:   v221 = *v220;
+# CHECK-NEXT:   v222 = (uint32_t) v221;
+# CHECK-NEXT:   v223 = v222 <= 2147483647 ? (int32_t) v222 : -1 - (int32_t) ((uint32_t) (~v222));
+# CHECK-NEXT:   v224 = (uint32_t) v212;
+# CHECK-NEXT:   v225 = (uint32_t) v223;
+# CHECK-NEXT:   v226 = v224 + v225;
+# CHECK-NEXT:   v227 = v226 <= 2147483647 ? (int32_t) v226 : -1 - (int32_t) ((uint32_t) (~v226));
+# CHECK-NEXT:   v228 = 0;
+# CHECK-NEXT:   v229 = (uint64_t*) v10;
+# CHECK-NEXT:   v230 = (uint64_t) v229;
+# CHECK-NEXT:   v231 = (uint64_t) v228;
+# CHECK-NEXT:   v232 = 8;
+# CHECK-NEXT:   v233 = v231 * v232;
+# CHECK-NEXT:   v234 = v230 + v233;
+# CHECK-NEXT:   v235 = (uint64_t*) v234;
+# CHECK-NEXT:   v236 = *v235;
+# CHECK-NEXT:   v237 = (uint32_t) v236;
+# CHECK-NEXT:   v238 = v237 <= 2147483647 ? (int32_t) v237 : -1 - (int32_t) ((uint32_t) (~v237));
+# CHECK-NEXT:   v239 = (uint32_t) v227;
+# CHECK-NEXT:   v240 = (uint32_t) v238;
+# CHECK-NEXT:   v241 = v239 + v240;
+# CHECK-NEXT:   v242 = v241 <= 2147483647 ? (int32_t) v241 : -1 - (int32_t) ((uint32_t) (~v241));
+# CHECK-NEXT:   v243 = 0;
+# CHECK-NEXT:   v244 = (bool*) v11;
+# CHECK-NEXT:   v245 = (uint64_t) v244;
+# CHECK-NEXT:   v246 = (uint64_t) v243;
+# CHECK-NEXT:   v247 = v245 + v246;
+# CHECK-NEXT:   v248 = (bool*) v247;
+# CHECK-NEXT:   v249 = *v248;
+# CHECK-NEXT:   v250 = (int32_t) v249;
+# CHECK-NEXT:   v251 = (uint32_t) v242;
+# CHECK-NEXT:   v252 = (uint32_t) v250;
+# CHECK-NEXT:   v253 = v251 + v252;
+# CHECK-NEXT:   v254 = v253 <= 2147483647 ? (int32_t) v253 : -1 - (int32_t) ((uint32_t) (~v253));
+# CHECK-NEXT:   v255 = 1;
+# CHECK-NEXT:   v256 = (bool*) v11;
+# CHECK-NEXT:   v257 = (uint64_t) v256;
+# CHECK-NEXT:   v258 = (uint64_t) v255;
+# CHECK-NEXT:   v259 = v257 + v258;
+# CHECK-NEXT:   v260 = (bool*) v259;
+# CHECK-NEXT:   v261 = *v260;
+# CHECK-NEXT:   v262 = (int32_t) v261;
+# CHECK-NEXT:   v263 = (uint32_t) v254;
+# CHECK-NEXT:   v264 = (uint32_t) v262;
+# CHECK-NEXT:   v265 = v263 + v264;
+# CHECK-NEXT:   v266 = v265 <= 2147483647 ? (int32_t) v265 : -1 - (int32_t) ((uint32_t) (~v265));
+# CHECK-NEXT:   v267 = 0;
+# CHECK-NEXT:   v268 = (float*) v12;
+# CHECK-NEXT:   v269 = (uint64_t) v268;
+# CHECK-NEXT:   v270 = (uint64_t) v267;
+# CHECK-NEXT:   v271 = 4;
+# CHECK-NEXT:   v272 = v270 * v271;
+# CHECK-NEXT:   v273 = v269 + v272;
+# CHECK-NEXT:   v274 = (float*) v273;
+# CHECK-NEXT:   v275 = *v274;
+# CHECK-NEXT:   v276 = (double) v275;
+# CHECK-NEXT:   v277 = 0;
+# CHECK-NEXT:   v278 = (double*) v13;
+# CHECK-NEXT:   v279 = (uint64_t) v278;
+# CHECK-NEXT:   v280 = (uint64_t) v277;
+# CHECK-NEXT:   v281 = 8;
+# CHECK-NEXT:   v282 = v280 * v281;
+# CHECK-NEXT:   v283 = v279 + v282;
+# CHECK-NEXT:   v284 = (double*) v283;
+# CHECK-NEXT:   v285 = *v284;
+# CHECK-NEXT:   v286 = v276 + v285;
+# CHECK-NEXT:   v287 = v286 > -2.14748364900000000e+09 && v286 < 2.14748364800000000e+09 ? (int32_t) v286 : 0;
+# CHECK-NEXT:   v288 = (uint32_t) v266;
+# CHECK-NEXT:   v289 = (uint32_t) v287;
+# CHECK-NEXT:   v290 = v288 + v289;
+# CHECK-NEXT:   v291 = v290 <= 2147483647 ? (int32_t) v290 : -1 - (int32_t) ((uint32_t) (~v290));
+# CHECK-NEXT:   v1 = v291;
+# CHECK-NEXT:   v292 = v1;
+# CHECK-NEXT:   return v292;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: int32_t arrays_control(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5;
+# CHECK-NEXT:   int32_t v6;
+# CHECK-NEXT:   int32_t* v7;
+# CHECK-NEXT:   int32_t v8[3];
+# CHECK-NEXT:   int32_t v9;
+# CHECK-NEXT:   int32_t v10;
+# CHECK-NEXT:   int32_t v11;
+# CHECK-NEXT:   bool v12;
+# CHECK-NEXT:   int32_t v13;
+# CHECK-NEXT:   int32_t v14;
+# CHECK-NEXT:   uint32_t v15;
+# CHECK-NEXT:   uint32_t v16;
+# CHECK-NEXT:   uint32_t v17;
+# CHECK-NEXT:   int32_t v18;
+# CHECK-NEXT:   int32_t v19;
+# CHECK-NEXT:   uint32_t v20;
+# CHECK-NEXT:   uint32_t v21;
+# CHECK-NEXT:   uint32_t v22;
+# CHECK-NEXT:   int32_t v23;
+# CHECK-NEXT:   int32_t v24;
+# CHECK-NEXT:   uint64_t v25;
+# CHECK-NEXT:   int64_t v26;
+# CHECK-NEXT:   int32_t* v27;
+# CHECK-NEXT:   uint64_t v28;
+# CHECK-NEXT:   uint64_t v29;
+# CHECK-NEXT:   uint64_t v30;
+# CHECK-NEXT:   uint64_t v31;
+# CHECK-NEXT:   uint64_t v32;
+# CHECK-NEXT:   int32_t* v33;
+# CHECK-NEXT:   int32_t v34;
+# CHECK-NEXT:   uint32_t v35;
+# CHECK-NEXT:   uint32_t v36;
+# CHECK-NEXT:   uint32_t v37;
+# CHECK-NEXT:   int32_t v38;
+# CHECK-NEXT:   int32_t v39;
+# CHECK-NEXT:   int32_t v40;
+# CHECK-NEXT:   bool v41;
+# CHECK-NEXT:   int32_t v42;
+# CHECK-NEXT:   int64_t v43;
+# CHECK-NEXT:   int32_t* v44;
+# CHECK-NEXT:   uint64_t v45;
+# CHECK-NEXT:   uint64_t v46;
+# CHECK-NEXT:   uint64_t v47;
+# CHECK-NEXT:   uint64_t v48;
+# CHECK-NEXT:   uint64_t v49;
+# CHECK-NEXT:   int32_t* v50;
+# CHECK-NEXT:   int32_t v51;
+# CHECK-NEXT:   uint32_t v52;
+# CHECK-NEXT:   uint32_t v53;
+# CHECK-NEXT:   uint32_t v54;
+# CHECK-NEXT:   int32_t v55;
+# CHECK-NEXT:   int32_t v56;
+# CHECK-NEXT:   int64_t v57;
+# CHECK-NEXT:   int32_t* v58;
+# CHECK-NEXT:   uint64_t v59;
+# CHECK-NEXT:   uint64_t v60;
+# CHECK-NEXT:   uint64_t v61;
+# CHECK-NEXT:   uint64_t v62;
+# CHECK-NEXT:   uint64_t v63;
+# CHECK-NEXT:   int32_t* v64;
+# CHECK-NEXT:   int32_t v65;
+# CHECK-NEXT:   uint32_t v66;
+# CHECK-NEXT:   uint32_t v67;
+# CHECK-NEXT:   uint32_t v68;
+# CHECK-NEXT:   int32_t v69;
+# CHECK-NEXT:   int32_t v70;
+# CHECK-NEXT:   int64_t v71;
+# CHECK-NEXT:   int32_t* v72;
+# CHECK-NEXT:   uint64_t v73;
+# CHECK-NEXT:   uint64_t v74;
+# CHECK-NEXT:   uint64_t v75;
+# CHECK-NEXT:   uint64_t v76;
+# CHECK-NEXT:   uint64_t v77;
+# CHECK-NEXT:   int32_t* v78;
+# CHECK-NEXT:   int32_t v79;
+# CHECK-NEXT:   uint32_t v80;
+# CHECK-NEXT:   uint32_t v81;
+# CHECK-NEXT:   uint32_t v82;
+# CHECK-NEXT:   int32_t v83;
+# CHECK-NEXT:   int64_t v84;
+# CHECK-NEXT:   int32_t* v85;
+# CHECK-NEXT:   uint64_t v86;
+# CHECK-NEXT:   uint64_t v87;
+# CHECK-NEXT:   uint64_t v88;
+# CHECK-NEXT:   uint64_t v89;
+# CHECK-NEXT:   uint64_t v90;
+# CHECK-NEXT:   int32_t* v91;
+# CHECK-NEXT:   int32_t v92;
+# CHECK-NEXT:   int64_t v93;
+# CHECK-NEXT:   int32_t* v94;
+# CHECK-NEXT:   uint64_t v95;
+# CHECK-NEXT:   uint64_t v96;
+# CHECK-NEXT:   uint64_t v97;
+# CHECK-NEXT:   uint64_t v98;
+# CHECK-NEXT:   uint64_t v99;
+# CHECK-NEXT:   int32_t* v100;
+# CHECK-NEXT:   int32_t v101;
+# CHECK-NEXT:   uint32_t v102;
+# CHECK-NEXT:   uint32_t v103;
+# CHECK-NEXT:   uint32_t v104;
+# CHECK-NEXT:   int32_t v105;
+# CHECK-NEXT:   int64_t v106;
+# CHECK-NEXT:   int32_t* v107;
+# CHECK-NEXT:   uint64_t v108;
+# CHECK-NEXT:   uint64_t v109;
+# CHECK-NEXT:   uint64_t v110;
+# CHECK-NEXT:   uint64_t v111;
+# CHECK-NEXT:   uint64_t v112;
+# CHECK-NEXT:   int32_t* v113;
+# CHECK-NEXT:   int32_t v114;
+# CHECK-NEXT:   uint32_t v115;
+# CHECK-NEXT:   uint32_t v116;
+# CHECK-NEXT:   uint32_t v117;
+# CHECK-NEXT:   int32_t v118;
+# CHECK-NEXT:   int32_t v119;
+# CHECK-NEXT:   int32_t v120;
+# CHECK-NEXT:   bool v121;
+# CHECK-NEXT:   int32_t v122;
+# CHECK-NEXT:   bool v123;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v3 = &v2;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v5 = &v4;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v7 = &v6;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v4 = v1;
+# CHECK-NEXT:   goto label2;
+# CHECK-NEXT: label2:
+# CHECK-NEXT:   v9 = 0;
+# CHECK-NEXT:   v2 = v9;
+# CHECK-NEXT:   goto label3;
+# CHECK-NEXT: label3:
+# CHECK-NEXT:   v10 = v2;
+# CHECK-NEXT:   v11 = 3;
+# CHECK-NEXT:   v12 = v10 < v11;
+# CHECK-NEXT:   if (v12) {
+# CHECK-NEXT:     goto label4;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label6;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label4:
+# CHECK-NEXT:   v13 = v2;
+# CHECK-NEXT:   v14 = 1;
+# CHECK-NEXT:   v15 = (uint32_t) v13;
+# CHECK-NEXT:   v16 = (uint32_t) v14;
+# CHECK-NEXT:   v17 = v15 + v16;
+# CHECK-NEXT:   v18 = v17 <= 2147483647 ? (int32_t) v17 : -1 - (int32_t) ((uint32_t) (~v17));
+# CHECK-NEXT:   v19 = 2;
+# CHECK-NEXT:   v20 = (uint32_t) v18;
+# CHECK-NEXT:   v21 = (uint32_t) v19;
+# CHECK-NEXT:   v22 = v20 * v21;
+# CHECK-NEXT:   v23 = v22 <= 2147483647 ? (int32_t) v22 : -1 - (int32_t) ((uint32_t) (~v22));
+# CHECK-NEXT:   v24 = v2;
+# CHECK-NEXT:   v25 = (uint64_t) v24;
+# CHECK-NEXT:   v26 = v25 <= 9223372036854775807 ? (int64_t) v25 : -1 - (int64_t) ((uint64_t) (~v25));
+# CHECK-NEXT:   v27 = (int32_t*) v8;
+# CHECK-NEXT:   v28 = (uint64_t) v27;
+# CHECK-NEXT:   v29 = (uint64_t) v26;
+# CHECK-NEXT:   v30 = 4;
+# CHECK-NEXT:   v31 = v29 * v30;
+# CHECK-NEXT:   v32 = v28 + v31;
+# CHECK-NEXT:   v33 = (int32_t*) v32;
+# CHECK-NEXT:   *v33 = v23;
+# CHECK-NEXT:   goto label5;
+# CHECK-NEXT: label5:
+# CHECK-NEXT:   v34 = v2;
+# CHECK-NEXT:   v35 = (uint32_t) v34;
+# CHECK-NEXT:   v36 = 1;
+# CHECK-NEXT:   v37 = v35 + v36;
+# CHECK-NEXT:   v38 = v37 <= 2147483647 ? (int32_t) v37 : -1 - (int32_t) ((uint32_t) (~v37));
+# CHECK-NEXT:   v2 = v38;
+# CHECK-NEXT:   goto label3;
+# CHECK-NEXT: label6:
+# CHECK-NEXT:   goto label7;
+# CHECK-NEXT: label7:
+# CHECK-NEXT:   goto label8;
+# CHECK-NEXT: label8:
+# CHECK-NEXT:   v39 = v4;
+# CHECK-NEXT:   goto label9;
+# CHECK-NEXT: label9:
+# CHECK-NEXT:   v40 = 0;
+# CHECK-NEXT:   v41 = v39 == v40;
+# CHECK-NEXT:   if (v41) {
+# CHECK-NEXT:     goto label10;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label17;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label10:
+# CHECK-NEXT:   v42 = 3;
+# CHECK-NEXT:   v43 = 1;
+# CHECK-NEXT:   v44 = (int32_t*) v8;
+# CHECK-NEXT:   v45 = (uint64_t) v44;
+# CHECK-NEXT:   v46 = (uint64_t) v43;
+# CHECK-NEXT:   v47 = 4;
+# CHECK-NEXT:   v48 = v46 * v47;
+# CHECK-NEXT:   v49 = v45 + v48;
+# CHECK-NEXT:   v50 = (int32_t*) v49;
+# CHECK-NEXT:   v51 = *v50;
+# CHECK-NEXT:   v52 = (uint32_t) v51;
+# CHECK-NEXT:   v53 = (uint32_t) v42;
+# CHECK-NEXT:   v54 = v52 + v53;
+# CHECK-NEXT:   v55 = v54 <= 2147483647 ? (int32_t) v54 : -1 - (int32_t) ((uint32_t) (~v54));
+# CHECK-NEXT:   *v50 = v55;
+# CHECK-NEXT:   goto label15;
+# CHECK-NEXT: label11:
+# CHECK-NEXT:   goto label12;
+# CHECK-NEXT: label12:
+# CHECK-NEXT:   goto label13;
+# CHECK-NEXT: label13:
+# CHECK-NEXT:   v56 = 1;
+# CHECK-NEXT:   v57 = 2;
+# CHECK-NEXT:   v58 = (int32_t*) v8;
+# CHECK-NEXT:   v59 = (uint64_t) v58;
+# CHECK-NEXT:   v60 = (uint64_t) v57;
+# CHECK-NEXT:   v61 = 4;
+# CHECK-NEXT:   v62 = v60 * v61;
+# CHECK-NEXT:   v63 = v59 + v62;
+# CHECK-NEXT:   v64 = (int32_t*) v63;
+# CHECK-NEXT:   v65 = *v64;
+# CHECK-NEXT:   v66 = (uint32_t) v65;
+# CHECK-NEXT:   v67 = (uint32_t) v56;
+# CHECK-NEXT:   v68 = v66 - v67;
+# CHECK-NEXT:   v69 = v68 <= 2147483647 ? (int32_t) v68 : -1 - (int32_t) ((uint32_t) (~v68));
+# CHECK-NEXT:   *v64 = v69;
+# CHECK-NEXT:   goto label15;
+# CHECK-NEXT: label14:
+# CHECK-NEXT:   v70 = 7;
+# CHECK-NEXT:   v71 = 0;
+# CHECK-NEXT:   v72 = (int32_t*) v8;
+# CHECK-NEXT:   v73 = (uint64_t) v72;
+# CHECK-NEXT:   v74 = (uint64_t) v71;
+# CHECK-NEXT:   v75 = 4;
+# CHECK-NEXT:   v76 = v74 * v75;
+# CHECK-NEXT:   v77 = v73 + v76;
+# CHECK-NEXT:   v78 = (int32_t*) v77;
+# CHECK-NEXT:   v79 = *v78;
+# CHECK-NEXT:   v80 = (uint32_t) v79;
+# CHECK-NEXT:   v81 = (uint32_t) v70;
+# CHECK-NEXT:   v82 = v80 + v81;
+# CHECK-NEXT:   v83 = v82 <= 2147483647 ? (int32_t) v82 : -1 - (int32_t) ((uint32_t) (~v82));
+# CHECK-NEXT:   *v78 = v83;
+# CHECK-NEXT:   goto label15;
+# CHECK-NEXT: label15:
+# CHECK-NEXT:   goto label16;
+# CHECK-NEXT: label16:
+# CHECK-NEXT:   v84 = 0;
+# CHECK-NEXT:   v85 = (int32_t*) v8;
+# CHECK-NEXT:   v86 = (uint64_t) v85;
+# CHECK-NEXT:   v87 = (uint64_t) v84;
+# CHECK-NEXT:   v88 = 4;
+# CHECK-NEXT:   v89 = v87 * v88;
+# CHECK-NEXT:   v90 = v86 + v89;
+# CHECK-NEXT:   v91 = (int32_t*) v90;
+# CHECK-NEXT:   v92 = *v91;
+# CHECK-NEXT:   v93 = 1;
+# CHECK-NEXT:   v94 = (int32_t*) v8;
+# CHECK-NEXT:   v95 = (uint64_t) v94;
+# CHECK-NEXT:   v96 = (uint64_t) v93;
+# CHECK-NEXT:   v97 = 4;
+# CHECK-NEXT:   v98 = v96 * v97;
+# CHECK-NEXT:   v99 = v95 + v98;
+# CHECK-NEXT:   v100 = (int32_t*) v99;
+# CHECK-NEXT:   v101 = *v100;
+# CHECK-NEXT:   v102 = (uint32_t) v92;
+# CHECK-NEXT:   v103 = (uint32_t) v101;
+# CHECK-NEXT:   v104 = v102 + v103;
+# CHECK-NEXT:   v105 = v104 <= 2147483647 ? (int32_t) v104 : -1 - (int32_t) ((uint32_t) (~v104));
+# CHECK-NEXT:   v106 = 2;
+# CHECK-NEXT:   v107 = (int32_t*) v8;
+# CHECK-NEXT:   v108 = (uint64_t) v107;
+# CHECK-NEXT:   v109 = (uint64_t) v106;
+# CHECK-NEXT:   v110 = 4;
+# CHECK-NEXT:   v111 = v109 * v110;
+# CHECK-NEXT:   v112 = v108 + v111;
+# CHECK-NEXT:   v113 = (int32_t*) v112;
+# CHECK-NEXT:   v114 = *v113;
+# CHECK-NEXT:   v115 = (uint32_t) v105;
+# CHECK-NEXT:   v116 = (uint32_t) v114;
+# CHECK-NEXT:   v117 = v115 + v116;
+# CHECK-NEXT:   v118 = v117 <= 2147483647 ? (int32_t) v117 : -1 - (int32_t) ((uint32_t) (~v117));
+# CHECK-NEXT:   v6 = v118;
+# CHECK-NEXT:   v119 = v6;
+# CHECK-NEXT:   return v119;
+# CHECK-NEXT: label17:
+# CHECK-NEXT:   v120 = 1;
+# CHECK-NEXT:   v121 = v39 == v120;
+# CHECK-NEXT:   if (v121) {
+# CHECK-NEXT:     goto label11;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label18;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label18:
+# CHECK-NEXT:   v122 = 2;
+# CHECK-NEXT:   v123 = v39 == v122;
+# CHECK-NEXT:   if (v123) {
+# CHECK-NEXT:     goto label13;
+# CHECK-NEXT:   } else {
+# CHECK-NEXT:     goto label19;
+# CHECK-NEXT:   }
+# CHECK-NEXT: label19:
+# CHECK-NEXT:   goto label14;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}
+# CHECK: int32_t arrays_addresses(int64_t v1, uint64_t v2) {
+# CHECK-NEXT:   int64_t v3;
+# CHECK-NEXT:   int64_t* v4;
+# CHECK-NEXT:   uint64_t v5;
+# CHECK-NEXT:   uint64_t* v6;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8;
+# CHECK-NEXT:   int32_t v9[3];
+# CHECK-NEXT:   int32_t* v10;
+# CHECK-NEXT:   int32_t** v11;
+# CHECK-NEXT:   int32_t* v12;
+# CHECK-NEXT:   int32_t** v13;
+# CHECK-NEXT:   int32_t* v14;
+# CHECK-NEXT:   int32_t** v15;
+# CHECK-NEXT:   int32_t v16;
+# CHECK-NEXT:   int32_t* v17;
+# CHECK-NEXT:   int32_t v18;
+# CHECK-NEXT:   int64_t v19;
+# CHECK-NEXT:   int32_t* v20;
+# CHECK-NEXT:   uint64_t v21;
+# CHECK-NEXT:   uint64_t v22;
+# CHECK-NEXT:   uint64_t v23;
+# CHECK-NEXT:   uint64_t v24;
+# CHECK-NEXT:   uint64_t v25;
+# CHECK-NEXT:   int32_t* v26;
+# CHECK-NEXT:   int32_t v27;
+# CHECK-NEXT:   int64_t v28;
+# CHECK-NEXT:   int32_t* v29;
+# CHECK-NEXT:   uint64_t v30;
+# CHECK-NEXT:   uint64_t v31;
+# CHECK-NEXT:   uint64_t v32;
+# CHECK-NEXT:   uint64_t v33;
+# CHECK-NEXT:   uint64_t v34;
+# CHECK-NEXT:   int32_t* v35;
+# CHECK-NEXT:   int32_t v36;
+# CHECK-NEXT:   int64_t v37;
+# CHECK-NEXT:   int32_t* v38;
+# CHECK-NEXT:   uint64_t v39;
+# CHECK-NEXT:   uint64_t v40;
+# CHECK-NEXT:   uint64_t v41;
+# CHECK-NEXT:   uint64_t v42;
+# CHECK-NEXT:   uint64_t v43;
+# CHECK-NEXT:   int32_t* v44;
+# CHECK-NEXT:   int32_t* v45;
+# CHECK-NEXT:   int32_t v46;
+# CHECK-NEXT:   uint64_t v47;
+# CHECK-NEXT:   uint64_t v48;
+# CHECK-NEXT:   uint64_t v49;
+# CHECK-NEXT:   uint64_t v50;
+# CHECK-NEXT:   uint64_t v51;
+# CHECK-NEXT:   int32_t* v52;
+# CHECK-NEXT:   int32_t* v53;
+# CHECK-NEXT:   int32_t v54;
+# CHECK-NEXT:   uint64_t v55;
+# CHECK-NEXT:   uint64_t v56;
+# CHECK-NEXT:   uint64_t v57;
+# CHECK-NEXT:   uint64_t v58;
+# CHECK-NEXT:   uint64_t v59;
+# CHECK-NEXT:   int32_t* v60;
+# CHECK-NEXT:   int32_t* v61;
+# CHECK-NEXT:   int32_t v62;
+# CHECK-NEXT:   uint64_t v63;
+# CHECK-NEXT:   uint64_t v64;
+# CHECK-NEXT:   uint64_t v65;
+# CHECK-NEXT:   uint64_t v66;
+# CHECK-NEXT:   uint64_t v67;
+# CHECK-NEXT:   int32_t* v68;
+# CHECK-NEXT:   int32_t v69;
+# CHECK-NEXT:   uint64_t v70;
+# CHECK-NEXT:   uint64_t v71;
+# CHECK-NEXT:   uint64_t v72;
+# CHECK-NEXT:   uint64_t v73;
+# CHECK-NEXT:   uint64_t v74;
+# CHECK-NEXT:   int32_t* v75;
+# CHECK-NEXT:   int32_t* v76;
+# CHECK-NEXT:   int32_t* v77;
+# CHECK-NEXT:   uint64_t v78;
+# CHECK-NEXT:   uint64_t v79;
+# CHECK-NEXT:   uint64_t v80;
+# CHECK-NEXT:   int64_t v81;
+# CHECK-NEXT:   int64_t v82;
+# CHECK-NEXT:   int64_t v83;
+# CHECK-NEXT:   int64_t v84;
+# CHECK-NEXT:   bool v85;
+# CHECK-NEXT:   int32_t v86;
+# CHECK-NEXT:   int32_t* v87;
+# CHECK-NEXT:   int32_t* v88;
+# CHECK-NEXT:   uint64_t v89;
+# CHECK-NEXT:   uint64_t v90;
+# CHECK-NEXT:   uint64_t v91;
+# CHECK-NEXT:   int64_t v92;
+# CHECK-NEXT:   int64_t v93;
+# CHECK-NEXT:   int64_t v94;
+# CHECK-NEXT:   int64_t v95;
+# CHECK-NEXT:   bool v96;
+# CHECK-NEXT:   int32_t v97;
+# CHECK-NEXT:   uint32_t v98;
+# CHECK-NEXT:   uint32_t v99;
+# CHECK-NEXT:   uint32_t v100;
+# CHECK-NEXT:   int32_t v101;
+# CHECK-NEXT:   int32_t* v102;
+# CHECK-NEXT:   int32_t* v103;
+# CHECK-NEXT:   uint64_t v104;
+# CHECK-NEXT:   uint64_t v105;
+# CHECK-NEXT:   uint64_t v106;
+# CHECK-NEXT:   int64_t v107;
+# CHECK-NEXT:   int64_t v108;
+# CHECK-NEXT:   int64_t v109;
+# CHECK-NEXT:   int64_t v110;
+# CHECK-NEXT:   bool v111;
+# CHECK-NEXT:   int32_t v112;
+# CHECK-NEXT:   uint32_t v113;
+# CHECK-NEXT:   uint32_t v114;
+# CHECK-NEXT:   uint32_t v115;
+# CHECK-NEXT:   int32_t v116;
+# CHECK-NEXT:   int64_t v117;
+# CHECK-NEXT:   int32_t* v118;
+# CHECK-NEXT:   uint64_t v119;
+# CHECK-NEXT:   uint64_t v120;
+# CHECK-NEXT:   uint64_t v121;
+# CHECK-NEXT:   uint64_t v122;
+# CHECK-NEXT:   uint64_t v123;
+# CHECK-NEXT:   int32_t* v124;
+# CHECK-NEXT:   int32_t v125;
+# CHECK-NEXT:   uint64_t v126;
+# CHECK-NEXT:   int32_t* v127;
+# CHECK-NEXT:   uint64_t v128;
+# CHECK-NEXT:   uint64_t v129;
+# CHECK-NEXT:   uint64_t v130;
+# CHECK-NEXT:   uint64_t v131;
+# CHECK-NEXT:   int32_t* v132;
+# CHECK-NEXT:   int32_t v133;
+# CHECK-NEXT:   uint32_t v134;
+# CHECK-NEXT:   uint32_t v135;
+# CHECK-NEXT:   uint32_t v136;
+# CHECK-NEXT:   int32_t v137;
+# CHECK-NEXT:   int32_t* v138;
+# CHECK-NEXT:   int32_t v139;
+# CHECK-NEXT:   uint32_t v140;
+# CHECK-NEXT:   uint32_t v141;
+# CHECK-NEXT:   uint32_t v142;
+# CHECK-NEXT:   int32_t v143;
+# CHECK-NEXT:   int32_t* v144;
+# CHECK-NEXT:   int32_t v145;
+# CHECK-NEXT:   uint32_t v146;
+# CHECK-NEXT:   uint32_t v147;
+# CHECK-NEXT:   uint32_t v148;
+# CHECK-NEXT:   int32_t v149;
+# CHECK-NEXT:   int32_t v150;
+# CHECK-NEXT:   uint32_t v151;
+# CHECK-NEXT:   uint32_t v152;
+# CHECK-NEXT:   uint32_t v153;
+# CHECK-NEXT:   int32_t v154;
+# CHECK-NEXT:   int32_t v155;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v4 = &v3;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v6 = &v5;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v8 = &v7;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v11 = &v10;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v13 = &v12;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v15 = &v14;
+# CHECK-NEXT:   ;
+# CHECK-NEXT:   v17 = &v16;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   v18 = 7;
+# CHECK-NEXT:   v19 = 0;
+# CHECK-NEXT:   v20 = (int32_t*) v9;
+# CHECK-NEXT:   v21 = (uint64_t) v20;
+# CHECK-NEXT:   v22 = (uint64_t) v19;
+# CHECK-NEXT:   v23 = 4;
+# CHECK-NEXT:   v24 = v22 * v23;
+# CHECK-NEXT:   v25 = v21 + v24;
+# CHECK-NEXT:   v26 = (int32_t*) v25;
+# CHECK-NEXT:   *v26 = v18;
+# CHECK-NEXT:   v27 = 11;
+# CHECK-NEXT:   v28 = 1;
+# CHECK-NEXT:   v29 = (int32_t*) v9;
+# CHECK-NEXT:   v30 = (uint64_t) v29;
+# CHECK-NEXT:   v31 = (uint64_t) v28;
+# CHECK-NEXT:   v32 = 4;
+# CHECK-NEXT:   v33 = v31 * v32;
+# CHECK-NEXT:   v34 = v30 + v33;
+# CHECK-NEXT:   v35 = (int32_t*) v34;
+# CHECK-NEXT:   *v35 = v27;
+# CHECK-NEXT:   v36 = 13;
+# CHECK-NEXT:   v37 = 2;
+# CHECK-NEXT:   v38 = (int32_t*) v9;
+# CHECK-NEXT:   v39 = (uint64_t) v38;
+# CHECK-NEXT:   v40 = (uint64_t) v37;
+# CHECK-NEXT:   v41 = 4;
+# CHECK-NEXT:   v42 = v40 * v41;
+# CHECK-NEXT:   v43 = v39 + v42;
+# CHECK-NEXT:   v44 = (int32_t*) v43;
+# CHECK-NEXT:   *v44 = v36;
+# CHECK-NEXT:   v45 = (int32_t*) v9;
+# CHECK-NEXT:   v46 = 3;
+# CHECK-NEXT:   v47 = (uint64_t) v45;
+# CHECK-NEXT:   v48 = (uint64_t) v46;
+# CHECK-NEXT:   v49 = 4;
+# CHECK-NEXT:   v50 = v48 * v49;
+# CHECK-NEXT:   v51 = v47 + v50;
+# CHECK-NEXT:   v52 = (int32_t*) v51;
+# CHECK-NEXT:   v10 = v52;
+# CHECK-NEXT:   v53 = v10;
+# CHECK-NEXT:   v54 = -1;
+# CHECK-NEXT:   v55 = (uint64_t) v53;
+# CHECK-NEXT:   v56 = (uint64_t) v54;
+# CHECK-NEXT:   v57 = 4;
+# CHECK-NEXT:   v58 = v56 * v57;
+# CHECK-NEXT:   v59 = v55 + v58;
+# CHECK-NEXT:   v60 = (int32_t*) v59;
+# CHECK-NEXT:   v12 = v60;
+# CHECK-NEXT:   v61 = (int32_t*) v9;
+# CHECK-NEXT:   v62 = 3;
+# CHECK-NEXT:   v63 = (uint64_t) v61;
+# CHECK-NEXT:   v64 = (uint64_t) v62;
+# CHECK-NEXT:   v65 = 4;
+# CHECK-NEXT:   v66 = v64 * v65;
+# CHECK-NEXT:   v67 = v63 + v66;
+# CHECK-NEXT:   v68 = (int32_t*) v67;
+# CHECK-NEXT:   v69 = -1;
+# CHECK-NEXT:   v70 = (uint64_t) v68;
+# CHECK-NEXT:   v71 = (uint64_t) v69;
+# CHECK-NEXT:   v72 = 4;
+# CHECK-NEXT:   v73 = v71 * v72;
+# CHECK-NEXT:   v74 = v70 + v73;
+# CHECK-NEXT:   v75 = (int32_t*) v74;
+# CHECK-NEXT:   v14 = v75;
+# CHECK-NEXT:   v76 = v10;
+# CHECK-NEXT:   v77 = (int32_t*) v9;
+# CHECK-NEXT:   v78 = (uint64_t) v76;
+# CHECK-NEXT:   v79 = (uint64_t) v77;
+# CHECK-NEXT:   v80 = v78 - v79;
+# CHECK-NEXT:   v81 = v80 <= 9223372036854775807 ? (int64_t) v80 : -1 - (int64_t) ((uint64_t) (~v80));
+# CHECK-NEXT:   v82 = 4;
+# CHECK-NEXT:   v83 = v81 / v82;
+# CHECK-NEXT:   v84 = 3;
+# CHECK-NEXT:   v85 = v83 == v84;
+# CHECK-NEXT:   v86 = (int32_t) v85;
+# CHECK-NEXT:   v87 = v12;
+# CHECK-NEXT:   v88 = (int32_t*) v9;
+# CHECK-NEXT:   v89 = (uint64_t) v87;
+# CHECK-NEXT:   v90 = (uint64_t) v88;
+# CHECK-NEXT:   v91 = v89 - v90;
+# CHECK-NEXT:   v92 = v91 <= 9223372036854775807 ? (int64_t) v91 : -1 - (int64_t) ((uint64_t) (~v91));
+# CHECK-NEXT:   v93 = 4;
+# CHECK-NEXT:   v94 = v92 / v93;
+# CHECK-NEXT:   v95 = 2;
+# CHECK-NEXT:   v96 = v94 == v95;
+# CHECK-NEXT:   v97 = (int32_t) v96;
+# CHECK-NEXT:   v98 = (uint32_t) v86;
+# CHECK-NEXT:   v99 = (uint32_t) v97;
+# CHECK-NEXT:   v100 = v98 + v99;
+# CHECK-NEXT:   v101 = v100 <= 2147483647 ? (int32_t) v100 : -1 - (int32_t) ((uint32_t) (~v100));
+# CHECK-NEXT:   v102 = v14;
+# CHECK-NEXT:   v103 = (int32_t*) v9;
+# CHECK-NEXT:   v104 = (uint64_t) v102;
+# CHECK-NEXT:   v105 = (uint64_t) v103;
+# CHECK-NEXT:   v106 = v104 - v105;
+# CHECK-NEXT:   v107 = v106 <= 9223372036854775807 ? (int64_t) v106 : -1 - (int64_t) ((uint64_t) (~v106));
+# CHECK-NEXT:   v108 = 4;
+# CHECK-NEXT:   v109 = v107 / v108;
+# CHECK-NEXT:   v110 = 2;
+# CHECK-NEXT:   v111 = v109 == v110;
+# CHECK-NEXT:   v112 = (int32_t) v111;
+# CHECK-NEXT:   v113 = (uint32_t) v101;
+# CHECK-NEXT:   v114 = (uint32_t) v112;
+# CHECK-NEXT:   v115 = v113 + v114;
+# CHECK-NEXT:   v116 = v115 <= 2147483647 ? (int32_t) v115 : -1 - (int32_t) ((uint32_t) (~v115));
+# CHECK-NEXT:   v16 = v116;
+# CHECK-NEXT:   v117 = v3;
+# CHECK-NEXT:   v118 = (int32_t*) v9;
+# CHECK-NEXT:   v119 = (uint64_t) v118;
+# CHECK-NEXT:   v120 = (uint64_t) v117;
+# CHECK-NEXT:   v121 = 4;
+# CHECK-NEXT:   v122 = v120 * v121;
+# CHECK-NEXT:   v123 = v119 + v122;
+# CHECK-NEXT:   v124 = (int32_t*) v123;
+# CHECK-NEXT:   v125 = *v124;
+# CHECK-NEXT:   v126 = v5;
+# CHECK-NEXT:   v127 = (int32_t*) v9;
+# CHECK-NEXT:   v128 = (uint64_t) v127;
+# CHECK-NEXT:   v129 = 4;
+# CHECK-NEXT:   v130 = v126 * v129;
+# CHECK-NEXT:   v131 = v128 + v130;
+# CHECK-NEXT:   v132 = (int32_t*) v131;
+# CHECK-NEXT:   v133 = *v132;
+# CHECK-NEXT:   v134 = (uint32_t) v125;
+# CHECK-NEXT:   v135 = (uint32_t) v133;
+# CHECK-NEXT:   v136 = v134 + v135;
+# CHECK-NEXT:   v137 = v136 <= 2147483647 ? (int32_t) v136 : -1 - (int32_t) ((uint32_t) (~v136));
+# CHECK-NEXT:   v138 = v12;
+# CHECK-NEXT:   v139 = *v138;
+# CHECK-NEXT:   v140 = (uint32_t) v137;
+# CHECK-NEXT:   v141 = (uint32_t) v139;
+# CHECK-NEXT:   v142 = v140 + v141;
+# CHECK-NEXT:   v143 = v142 <= 2147483647 ? (int32_t) v142 : -1 - (int32_t) ((uint32_t) (~v142));
+# CHECK-NEXT:   v144 = v14;
+# CHECK-NEXT:   v145 = *v144;
+# CHECK-NEXT:   v146 = (uint32_t) v143;
+# CHECK-NEXT:   v147 = (uint32_t) v145;
+# CHECK-NEXT:   v148 = v146 + v147;
+# CHECK-NEXT:   v149 = v148 <= 2147483647 ? (int32_t) v148 : -1 - (int32_t) ((uint32_t) (~v148));
+# CHECK-NEXT:   v150 = v16;
+# CHECK-NEXT:   v151 = (uint32_t) v149;
+# CHECK-NEXT:   v152 = (uint32_t) v150;
+# CHECK-NEXT:   v153 = v151 + v152;
+# CHECK-NEXT:   v154 = v153 <= 2147483647 ? (int32_t) v153 : -1 - (int32_t) ((uint32_t) (~v153));
+# CHECK-NEXT:   v7 = v154;
+# CHECK-NEXT:   v155 = v7;
+# CHECK-NEXT:   return v155;
+# CHECK-NEXT: }
+
+# CHECK-NOT: {{.}}

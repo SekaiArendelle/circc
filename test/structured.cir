@@ -12,7 +12,7 @@
 // RUN: echo 'module { cir.func @bad() { cir.cleanup.scope { cir.yield } cleanup all { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=REGION
 // RUN: echo 'module { cir.func @bad() { cir.cleanup.scope { cir.yield } cleanup eh { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=REGION
 // RUN: echo 'module { cir.func @bad() { cir.try { cir.yield } unwind (%e: !cir.eh_token) { cir.resume %e : !cir.eh_token } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=EH
-// RUN: echo 'module { cir.func @bad(%x: !cir.array<!cir.int<s, 32> x 2>) { %y = cir.scope { cir.yield %x : !cir.array<!cir.int<s, 32> x 2> } : !cir.array<!cir.int<s, 32> x 2> cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RESULT
+// RUN: echo '!r = !cir.struct<"Result" {!cir.int<s, 32>}> module { cir.func @bad(%x: !r) { %y = cir.scope { cir.yield %x : !r } : !r cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=RESULT
 // RUN: echo 'module { cir.func @bad() { cir.while { cir.yield } do { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CONDITION
 // RUN: echo 'module { cir.func @bad() { cir.while { cir.return } do { cir.yield } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=CONDEND
 // RUN: echo 'module { cir.func @bad(%c: !cir.bool) { cir.for : cond { cir.condition(%c) } body { cir.yield } step { cir.return } cir.return } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=STEP

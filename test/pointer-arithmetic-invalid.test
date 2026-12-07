@@ -11,5 +11,5 @@
 # DIFF: error: pointer differences require a signed 64-bit result
 # RECORD: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
 # VOID: error: pointer arithmetic supports only fundamental integer, bool, f32, f64, and scalar pointer-chain pointees
-# ARRAY: error: unsupported CIR type for C++ translation:
+# ARRAY: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
 # FUNCTION: error: unsupported CIR type for C++ translation:

@@ -1,6 +1,7 @@
 set(LLVM_LINK_COMPONENTS Support)
 
 add_llvm_library(CIRCCToCpp STATIC BUILDTREE_ONLY
+  ArrayLowering.cpp
   CIRToCpp.cpp
   PrepareCIR.cpp
   PrepareObjects.cpp

@@ -1,0 +1,766 @@
+# Reject unsupported array shapes, storage, addresses, values, and uses.
+# Keep native verification precedence and check specific project diagnostics.
+# Capture stdout separately: every failing translation must leave it empty.
+# EMPTY-NOT: {{.}}
+
+# Intent (EXTENT-ZERO): Reject a zero extent, including an unused external declaration.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<s, 32> x 0> }' | not %circc translate > %t.EXTENT-ZERO.stdout 2> %t.EXTENT-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=EXTENT-ZERO --input-file=%t.EXTENT-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTENT-ZERO.stdout
+# EXTENT-ZERO: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (EXTENT-INT64): Reject an extent just above INT64_MAX before any signed cast.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<s, 8> x 9223372036854775808> }' | not %circc translate > %t.EXTENT-INT64.stdout 2> %t.EXTENT-INT64.stderr
+# RUN: FileCheck %s --check-prefix=EXTENT-INT64 --input-file=%t.EXTENT-INT64.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTENT-INT64.stdout
+# EXTENT-INT64: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (BYTES-S2): Reject the first extent whose two-byte product exceeds INT64_MAX.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<u, 16> x 4611686018427387904> }' | not %circc translate > %t.BYTES-S2.stdout 2> %t.BYTES-S2.stderr
+# RUN: FileCheck %s --check-prefix=BYTES-S2 --input-file=%t.BYTES-S2.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BYTES-S2.stdout
+# BYTES-S2: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (BYTES-S4): Reject the first extent whose four-byte product exceeds INT64_MAX.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<s, 32> x 2305843009213693952> }' | not %circc translate > %t.BYTES-S4.stdout 2> %t.BYTES-S4.stderr
+# RUN: FileCheck %s --check-prefix=BYTES-S4 --input-file=%t.BYTES-S4.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BYTES-S4.stdout
+# BYTES-S4: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (BYTES-S8): Reject the first extent whose eight-byte product exceeds INT64_MAX.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.double x 1152921504606846976> }' | not %circc translate > %t.BYTES-S8.stdout 2> %t.BYTES-S8.stderr
+# RUN: FileCheck %s --check-prefix=BYTES-S8 --input-file=%t.BYTES-S8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BYTES-S8.stdout
+# BYTES-S8: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (NESTED): Reject multidimensional array storage.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.array<!cir.int<s, 32> x 1> x 1> }' | not %circc translate > %t.NESTED.stdout 2> %t.NESTED.stderr
+# RUN: FileCheck %s --check-prefix=NESTED --input-file=%t.NESTED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED.stdout
+# NESTED: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (POINTER-ELEMENT): Reject arrays of scalar pointers, though scalar element pointers are supported.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.ptr<!cir.int<s, 32>> x 1> }' | not %circc translate > %t.POINTER-ELEMENT.stdout 2> %t.POINTER-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=POINTER-ELEMENT --input-file=%t.POINTER-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTER-ELEMENT.stdout
+# POINTER-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (RECORD-ELEMENT): Reject arrays of records.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.struct<"Element" {!cir.int<s, 32>}> x 1> }' | not %circc translate > %t.RECORD-ELEMENT.stdout 2> %t.RECORD-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-ELEMENT --input-file=%t.RECORD-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-ELEMENT.stdout
+# RECORD-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (BITINT-ELEMENT): Reject BitInt elements even with a supported bit width.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<s, 32, bitint> x 1> }' | not %circc translate > %t.BITINT-ELEMENT.stdout 2> %t.BITINT-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=BITINT-ELEMENT --input-file=%t.BITINT-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT-ELEMENT.stdout
+# BITINT-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (WIDE-ELEMENT): Reject nonstandard 128-bit integer array elements.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.int<s, 128> x 1> }' | not %circc translate > %t.WIDE-ELEMENT.stdout 2> %t.WIDE-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=WIDE-ELEMENT --input-file=%t.WIDE-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.WIDE-ELEMENT.stdout
+# WIDE-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (F16-ELEMENT): Reject floating elements outside f32/f64.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.f16 x 1> }' | not %circc translate > %t.F16-ELEMENT.stdout 2> %t.F16-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=F16-ELEMENT --input-file=%t.F16-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F16-ELEMENT.stdout
+# F16-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (COMPLEX-ELEMENT): Reject complex array elements.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize primitive whitelist; pinned CIRTypes.td supplies these types.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global "private" external @bad : !cir.array<!cir.complex<!cir.float> x 1> }' | not %circc translate > %t.COMPLEX-ELEMENT.stdout 2> %t.COMPLEX-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=COMPLEX-ELEMENT --input-file=%t.COMPLEX-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COMPLEX-ELEMENT.stdout
+# COMPLEX-ELEMENT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (UNUSED-LOCAL): Reject an unsupported unused local, even inside an otherwise empty scope.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.func @f() { cir.scope { %array = cir.alloca "unused" align(8) : !cir.ptr<!cir.array<!cir.ptr<!cir.int<s, 32>> x 1>> } cir.return } }' | not %circc translate > %t.UNUSED-LOCAL.stdout 2> %t.UNUSED-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=UNUSED-LOCAL --input-file=%t.UNUSED-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNUSED-LOCAL.stdout
+# UNUSED-LOCAL: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (UNREACHABLE-STORAGE): Reject an unsupported unused alloca in an unreachable block.
+# Evidence: ArrayLowering.cpp arrayStorageByteSize/checkArrayStorageType; extent and checked byte-size limits are independent of source uint64 storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.func @f() { cir.return ^dead: %array = cir.alloca "unused" align(8) : !cir.ptr<!cir.array<!cir.ptr<!cir.int<s, 32>> x 1>> cir.return } }' | not %circc translate > %t.UNREACHABLE-STORAGE.stdout 2> %t.UNREACHABLE-STORAGE.stderr
+# RUN: FileCheck %s --check-prefix=UNREACHABLE-STORAGE --input-file=%t.UNREACHABLE-STORAGE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNREACHABLE-STORAGE.stdout
+# UNREACHABLE-STORAGE: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements
+
+# Intent (CONST-LOCAL): Reject qualified/dynamic array storage before hoisting can conceal it.
+# Evidence: ArrayLowering.cpp checkArrayAlloca rejects dynamic/constant/cleanup attributes before storage emission.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%count: !cir.int<u, 64>) { cir.scope { %array = cir.alloca "cells" align(4) const : !ap } cir.return } }' | not %circc translate > %t.CONST-LOCAL.stdout 2> %t.CONST-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=CONST-LOCAL --input-file=%t.CONST-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CONST-LOCAL.stdout
+# CONST-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+
+# Intent (CLEANUP-LOCAL): Reject qualified/dynamic array storage before hoisting can conceal it.
+# Evidence: ArrayLowering.cpp checkArrayAlloca rejects dynamic/constant/cleanup attributes before storage emission.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%count: !cir.int<u, 64>) { cir.scope { %array = cir.alloca "cells" align(4) cleanup_dest_slot : !ap } cir.return } }' | not %circc translate > %t.CLEANUP-LOCAL.stdout 2> %t.CLEANUP-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=CLEANUP-LOCAL --input-file=%t.CLEANUP-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CLEANUP-LOCAL.stdout
+# CLEANUP-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+
+# Intent (DYNAMIC-LOCAL): Reject qualified/dynamic array storage before hoisting can conceal it.
+# Evidence: ArrayLowering.cpp checkArrayAlloca rejects dynamic/constant/cleanup attributes before storage emission.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%count: !cir.int<u, 64>) { cir.scope { %array = cir.alloca "cells" align(4) size(%count) : !ap } cir.return } }' | not %circc translate > %t.DYNAMIC-LOCAL.stdout 2> %t.DYNAMIC-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=DYNAMIC-LOCAL --input-file=%t.DYNAMIC-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DYNAMIC-LOCAL.stdout
+# DYNAMIC-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+
+# Intent (ANNOTATED-LOCAL): Reject an annotated array alloca in a scope.
+# Evidence: CIROps.td Alloca annotations; CIRAttrs.td AnnotationAttr; checkArrayAlloca.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { cir.scope { %array = cir.alloca "cells" align(4) : !ap [#cir.annotation<"a1">] } cir.return } }' | not %circc translate > %t.ANNOTATED-LOCAL.stdout 2> %t.ANNOTATED-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=ANNOTATED-LOCAL --input-file=%t.ANNOTATED-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ANNOTATED-LOCAL.stdout
+# ANNOTATED-LOCAL: error: dynamic, const, cleanup, and annotated allocas are not yet supported
+
+# Intent (UNKNOWN-LOCAL): Reject unrecognized array alloca attributes.
+# Evidence: checkArrayAlloca hasOnlyAttributes whitelist.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap {a1_forbidden = true} cir.return } }' | not %circc translate > %t.UNKNOWN-LOCAL.stdout 2> %t.UNKNOWN-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=UNKNOWN-LOCAL --input-file=%t.UNKNOWN-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-LOCAL.stdout
+# UNKNOWN-LOCAL: error: unsupported array alloca attributes
+
+# Intent (ALIGNED16-LOCAL): Reject s32[4] with the enhanced align16 that ordinary frontend arrays of at least 16 bytes request.
+# Evidence: checkArrayAlignment limits storage alignment to natural element alignment (4).
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.func @f() { %array = cir.alloca "cells" align(16) : !cir.ptr<!cir.array<!cir.int<s, 32> x 4>> cir.return } }' | not %circc translate > %t.ALIGNED16-LOCAL.stdout 2> %t.ALIGNED16-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=ALIGNED16-LOCAL --input-file=%t.ALIGNED16-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIGNED16-LOCAL.stdout
+# ALIGNED16-LOCAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+
+# Intent (NONPOWER-ALIGN): Reject a positive but non-power-of-two local alignment.
+# Evidence: checkArrayAlignment calls isPowerOf2_64, unlike the Alloca IntMinValue<1> native constraint.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(3) : !ap cir.return } }' | not %circc translate > %t.NONPOWER-ALIGN.stdout 2> %t.NONPOWER-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=NONPOWER-ALIGN --input-file=%t.NONPOWER-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NONPOWER-ALIGN.stdout
+# NONPOWER-ALIGN: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+
+# Intent (ZERO-ALIGN-LOCAL): Reject zero local alignment; retain verifier precedence evidence.
+# Evidence: CIROps.td Alloca alignment is I64Attr with IntMinValue<1>.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(0) : !ap cir.return } }' | not %circc translate > %t.ZERO-ALIGN-LOCAL.stdout 2> %t.ZERO-ALIGN-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=ZERO-ALIGN-LOCAL --input-file=%t.ZERO-ALIGN-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ZERO-ALIGN-LOCAL.stdout
+# ZERO-ALIGN-LOCAL: error: 'cir.alloca' op attribute 'alignment' failed to satisfy constraint: 64-bit signless integer attribute whose minimum value is 1
+
+# Intent (MISSING-ALIGN): Reject an alloca without the mandatory alignment.
+# Evidence: CIROps.td Alloca requires alignment; generic syntax bypasses custom grammar, not native verification.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = "cir.alloca"() <{name = "cells"}> : () -> !ap cir.return } }' | not %circc translate > %t.MISSING-ALIGN.stdout 2> %t.MISSING-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=MISSING-ALIGN --input-file=%t.MISSING-ALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MISSING-ALIGN.stdout
+# MISSING-ALIGN: error: 'cir.alloca' op requires attribute 'alignment'
+
+# Intent (ADDRSPACE-LOCAL): Reject nondefault array storage addresses.
+# Evidence: checkArrayAlloca explicitly rejects getAddr().getType().getAddrSpace().
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.func @f() { %array = cir.alloca "cells" align(4) : !cir.ptr<!cir.array<!cir.int<s, 32> x 3>, target_address_space(1)> cir.return } }' | not %circc translate > %t.ADDRSPACE-LOCAL.stdout 2> %t.ADDRSPACE-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=ADDRSPACE-LOCAL --input-file=%t.ADDRSPACE-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ADDRSPACE-LOCAL.stdout
+# ADDRSPACE-LOCAL: error: non-default array address spaces are not supported
+
+# Intent (ZERO-ALIGN-GLOBAL): Reject zero explicit global alignment.
+# Evidence: Global alignment has no native IntMinValue; A1 checkArrayAlignment checks positive power of two.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {alignment = 0 : i64} }' | not %circc translate > %t.ZERO-ALIGN-GLOBAL.stdout 2> %t.ZERO-ALIGN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=ZERO-ALIGN-GLOBAL --input-file=%t.ZERO-ALIGN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ZERO-ALIGN-GLOBAL.stdout
+# ZERO-ALIGN-GLOBAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+
+# Intent (ALIGNED16-GLOBAL): Reject an overaligned global even with a canonical zero initializer.
+# Evidence: checkArrayAlignment, then ordinary lowerGlobal alignment guard.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {alignment = 16 : i64} }' | not %circc translate > %t.ALIGNED16-GLOBAL.stdout 2> %t.ALIGNED16-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=ALIGNED16-GLOBAL --input-file=%t.ALIGNED16-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIGNED16-GLOBAL.stdout
+# ALIGNED16-GLOBAL: error: array storage requires a positive power-of-two alignment no greater than natural element alignment
+
+# Intent (NONZERO-INIT): Reject nonzero aggregate global initialization.
+# Evidence: CIRAttrs.cpp ConstArrayAttr size verification; checkArrayGlobal admits only type-matching ZeroAttr.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<1> : !i, #cir.int<2> : !i, #cir.int<3> : !i]> : !a }' | not %circc translate > %t.NONZERO-INIT.stdout 2> %t.NONZERO-INIT.stderr
+# RUN: FileCheck %s --check-prefix=NONZERO-INIT --input-file=%t.NONZERO-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NONZERO-INIT.stdout
+# NONZERO-INIT: error: array global definitions require a matching #cir.zero initializer
+
+# Intent (CONSTARRAY-ZERO): Reject ConstArrayAttr even when every element is zero.
+# Evidence: CIRAttrs.cpp ConstArrayAttr size verification; checkArrayGlobal admits only type-matching ZeroAttr.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<[#cir.int<0> : !i, #cir.int<0> : !i, #cir.int<0> : !i]> : !a }' | not %circc translate > %t.CONSTARRAY-ZERO.stdout 2> %t.CONSTARRAY-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=CONSTARRAY-ZERO --input-file=%t.CONSTARRAY-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CONSTARRAY-ZERO.stdout
+# CONSTARRAY-ZERO: error: array global definitions require a matching #cir.zero initializer
+
+# Intent (STRING-INIT): Reject string array initialization with a type-valid 8-bit array.
+# Evidence: Pinned CIR IR/string-trailing-zeros.cir and CodeGenBuiltins/builtin-printf.cpp spell a typed string inside ConstArrayAttr and an outer array attribute type; A1 rejects ConstArrayAttr.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<u, 8> x 3>> : !cir.array<!cir.int<u, 8> x 3> }' | not %circc translate > %t.STRING-INIT.stdout 2> %t.STRING-INIT.stderr
+# RUN: FileCheck %s --check-prefix=STRING-INIT --input-file=%t.STRING-INIT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STRING-INIT.stdout
+# STRING-INIT: error: array global definitions require a matching #cir.zero initializer
+
+# Intent (PRIVATE-BACKING): Reject CIR private backing storage independently of initializer restrictions.
+# Evidence: Existing lowerGlobal accepts only external/internal linkage. MLIR private visibility alone is allowed.
+# Observed: Array preflight admits the shape; ordinary global lowering rejects linkage/metadata.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @bad = #cir.zero : !a }' | not %circc translate > %t.PRIVATE-BACKING.stdout 2> %t.PRIVATE-BACKING.stderr
+# RUN: FileCheck %s --check-prefix=PRIVATE-BACKING --input-file=%t.PRIVATE-BACKING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PRIVATE-BACKING.stdout
+# PRIVATE-BACKING: error: only external and internal global linkage is supported
+
+# Intent (INTERNAL-DECL): Reject an internal array declaration without a definition.
+# Evidence: Existing lowerGlobal internal declaration guard.
+# Observed: Array preflight admits the shape; ordinary global lowering rejects linkage/metadata.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" internal @bad : !a }' | not %circc translate > %t.INTERNAL-DECL.stdout 2> %t.INTERNAL-DECL.stderr
+# RUN: FileCheck %s --check-prefix=INTERNAL-DECL --input-file=%t.INTERNAL-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INTERNAL-DECL.stdout
+# INTERNAL-DECL: error: internal global declarations are not yet supported
+
+# Intent (TLS-GLOBAL): Reject TLS array storage metadata.
+# Evidence: Existing lowerGlobal metadata guard retains getTlsModel rejection.
+# Observed: Array preflight admits the shape; ordinary global lowering rejects linkage/metadata.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external tls_dyn @bad = #cir.zero : !a }' | not %circc translate > %t.TLS-GLOBAL.stdout 2> %t.TLS-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=TLS-GLOBAL --input-file=%t.TLS-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.TLS-GLOBAL.stdout
+# TLS-GLOBAL: error: global has visibility, ABI, or metadata attributes that are not yet supported
+
+# Intent (SECTION-GLOBAL): Reject section metadata on array storage.
+# Evidence: Existing lowerGlobal metadata guard rejects getSection.
+# Observed: Array preflight admits the shape; ordinary global lowering rejects linkage/metadata.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {section = ".a1"} }' | not %circc translate > %t.SECTION-GLOBAL.stdout 2> %t.SECTION-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=SECTION-GLOBAL --input-file=%t.SECTION-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SECTION-GLOBAL.stdout
+# SECTION-GLOBAL: error: global has visibility, ABI, or metadata attributes that are not yet supported
+
+# Intent (UNKNOWN-GLOBAL): Reject unknown global array attributes.
+# Evidence: checkArrayGlobal hasOnlyAttributes whitelist.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.zero : !a {a1_forbidden = true} }' | not %circc translate > %t.UNKNOWN-GLOBAL.stdout 2> %t.UNKNOWN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=UNKNOWN-GLOBAL --input-file=%t.UNKNOWN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-GLOBAL.stdout
+# UNKNOWN-GLOBAL: error: unsupported array global attributes
+
+# Intent (GETGLOBAL-MISMATCH): Reject a global array address with the wrong extent.
+# Evidence: Pinned GetGlobalOp::verifySymbolUses requires exact pointee/global type match.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @data : !a cir.func @f() { %array = cir.get_global @data : !cir.ptr<!cir.array<!i x 2>> cir.return } }' | not %circc translate > %t.GETGLOBAL-MISMATCH.stdout 2> %t.GETGLOBAL-MISMATCH.stderr
+# RUN: FileCheck %s --check-prefix=GETGLOBAL-MISMATCH --input-file=%t.GETGLOBAL-MISMATCH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETGLOBAL-MISMATCH.stdout
+# GETGLOBAL-MISMATCH: error: 'cir.get_global' op result type pointee type ''!cir.array<!cir.int<s, 32> x 2>'' does not match type '!cir.array<!cir.int<s, 32> x 3>' of the global @data
+
+# Intent (GETGLOBAL-ADDRSPACE): Reject a global-address result in a different address space.
+# Evidence: Pinned GetGlobalOp::verifySymbolUses checks address space.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @data : !a cir.func @f() { %array = cir.get_global @data : !cir.ptr<!a, target_address_space(1)> cir.return } }' | not %circc translate > %t.GETGLOBAL-ADDRSPACE.stdout 2> %t.GETGLOBAL-ADDRSPACE.stderr
+# RUN: FileCheck %s --check-prefix=GETGLOBAL-ADDRSPACE --input-file=%t.GETGLOBAL-ADDRSPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETGLOBAL-ADDRSPACE.stdout
+# GETGLOBAL-ADDRSPACE: error: 'cir.get_global' op result type address space does not match the address space of the global @data
+
+# Intent (TLS-ADDRESS): Reject a type-valid TLS array global address.
+# Evidence: checkArrayGetGlobal rejects tls; ordinary lowerGlobal separately rejects TLS globals.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external tls_dyn @data = #cir.zero : !a cir.func @f() { %array = cir.get_global thread_local @data : !ap cir.return } }' | not %circc translate > %t.TLS-ADDRESS.stdout 2> %t.TLS-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=TLS-ADDRESS --input-file=%t.TLS-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.TLS-ADDRESS.stdout
+# TLS-ADDRESS: error: thread-local and guarded static global addresses are not yet supported
+
+# Intent (UNKNOWN-ADDRESS): Reject unknown attributes on an otherwise matching GetGlobal.
+# Evidence: checkArrayGetGlobal hasOnlyAttributes accepts only name.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @data : !a cir.func @f() { %array = cir.get_global @data : !ap {a1_forbidden = true} cir.return } }' | not %circc translate > %t.UNKNOWN-ADDRESS.stdout 2> %t.UNKNOWN-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=UNKNOWN-ADDRESS --input-file=%t.UNKNOWN-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-ADDRESS.stdout
+# UNKNOWN-ADDRESS: error: unsupported array global-address attributes
+
+# Intent (DECAY-ELEMENT): Reject decay to the wrong primitive element pointer.
+# Evidence: Pinned CastOp array_to_ptrdecay verifier only requires pointers; A1 checkArrayElementPointer requires exact element type.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !cir.ptr<!cir.float> cir.return } }' | not %circc translate > %t.DECAY-ELEMENT.stdout 2> %t.DECAY-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-ELEMENT --input-file=%t.DECAY-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-ELEMENT.stdout
+# DECAY-ELEMENT: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result
+
+# Intent (DECAY-SCALAR-ORIGIN): Reject array decay of a scalar pointer, despite the permissive upstream decay verifier.
+# Evidence: checkArrayElementPointer requires actual ArrayType and direct local/global origin.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo 'module { cir.func @f(%base: !cir.ptr<!cir.int<s, 32>>) { %result = cir.cast array_to_ptrdecay %base : !cir.ptr<!cir.int<s, 32>> -> !cir.ptr<!cir.int<s, 32>> cir.return } }' | not %circc translate > %t.DECAY-SCALAR-ORIGIN.stdout 2> %t.DECAY-SCALAR-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-SCALAR-ORIGIN --input-file=%t.DECAY-SCALAR-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-SCALAR-ORIGIN.stdout
+# DECAY-SCALAR-ORIGIN: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result
+
+# Intent (DECAY-NULL-ORIGIN): Reject a nonstorage array-address producer even when used only by decay.
+# Evidence: checkArrayOperation permits only direct array Alloca/GetGlobal producers; decay also checks origin.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.const #cir.ptr<null> : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !ep cir.return } }' | not %circc translate > %t.DECAY-NULL-ORIGIN.stdout 2> %t.DECAY-NULL-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-NULL-ORIGIN --input-file=%t.DECAY-NULL-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-NULL-ORIGIN.stdout
+# DECAY-NULL-ORIGIN: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+
+# Intent (DECAY-ALIASED-ORIGIN): Reject an array-address bitcast alias followed by decay.
+# Evidence: Storage-user whitelist and direct-origin rule disallow generic array aliases.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %alias = cir.cast bitcast %array : !ap -> !ap %result = cir.cast array_to_ptrdecay %alias : !ap -> !ep cir.return } }' | not %circc translate > %t.DECAY-ALIASED-ORIGIN.stdout 2> %t.DECAY-ALIASED-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-ALIASED-ORIGIN --input-file=%t.DECAY-ALIASED-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-ALIASED-ORIGIN.stdout
+# DECAY-ALIASED-ORIGIN: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (DECAY-ATTR): Reject extra attributes on an exact array decay.
+# Evidence: checkArrayDecay accepts only kind.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !ep {a1_forbidden = true} cir.return } }' | not %circc translate > %t.DECAY-ATTR.stdout 2> %t.DECAY-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-ATTR --input-file=%t.DECAY-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-ATTR.stdout
+# DECAY-ATTR: error: unsupported array decay attributes or kind
+
+# Intent (DECAY-ADDRSPACE): Reject decay that changes address spaces.
+# Evidence: Pinned CastOp verifier checks source/result address spaces before cast-kind-specific rules.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !cir.ptr<!i, target_address_space(1)> cir.return } }' | not %circc translate > %t.DECAY-ADDRSPACE.stdout 2> %t.DECAY-ADDRSPACE.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-ADDRSPACE --input-file=%t.DECAY-ADDRSPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-ADDRSPACE.stdout
+# DECAY-ADDRSPACE: error: 'cir.cast' op result type address space does not match the address space of the operand
+
+# Intent (GETELEMENT-RESULT): Reject a malformed GetElement result pointer type.
+# Evidence: CIROps.td GetElement TypesMatchWith derives exact element pointer and address space.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %result = cir.get_element %array[%index : !n] : !ap -> !cir.ptr<!cir.float> cir.return } }' | not %circc translate > %t.GETELEMENT-RESULT.stdout 2> %t.GETELEMENT-RESULT.stderr
+# RUN: FileCheck %s --check-prefix=GETELEMENT-RESULT --input-file=%t.GETELEMENT-RESULT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETELEMENT-RESULT.stdout
+# GETELEMENT-RESULT: error: 'cir.get_element' op failed to verify that type of 'result' matches element type of 'base'
+
+# Intent (GETELEMENT-ATTR): Reject attributes on an otherwise exact GetElement.
+# Evidence: GetElement attr-dict is before colon; checkArrayElement accepts no attrs.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %result = cir.get_element %array[%index : !n] {a1_forbidden = true} : !ap -> !ep cir.return } }' | not %circc translate > %t.GETELEMENT-ATTR.stdout 2> %t.GETELEMENT-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=GETELEMENT-ATTR --input-file=%t.GETELEMENT-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETELEMENT-ATTR.stdout
+# GETELEMENT-ATTR: error: array element addresses do not support attributes
+
+# Intent (NARROW-S8): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<s, 8>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<s, 8>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-S8.stdout 2> %t.NARROW-S8.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-S8 --input-file=%t.NARROW-S8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-S8.stdout
+# NARROW-S8: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-S16): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<s, 16>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<s, 16>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-S16.stdout 2> %t.NARROW-S16.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-S16 --input-file=%t.NARROW-S16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-S16.stdout
+# NARROW-S16: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-S32): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<s, 32>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<s, 32>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-S32.stdout 2> %t.NARROW-S32.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-S32 --input-file=%t.NARROW-S32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-S32.stdout
+# NARROW-S32: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-U8): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<u, 8>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<u, 8>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-U8.stdout 2> %t.NARROW-U8.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-U8 --input-file=%t.NARROW-U8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-U8.stdout
+# NARROW-U8: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-U16): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<u, 16>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<u, 16>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-U16.stdout 2> %t.NARROW-U16.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-U16 --input-file=%t.NARROW-U16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-U16.stdout
+# NARROW-U16: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-U32): Reject a narrow runtime index even when the resulting element pointer is unused.
+# Evidence: checkArrayElement allows all 64-bit runtime integers but requires a direct ConstantOp for narrower widths.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<u, 32>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<u, 32>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-U32.stdout 2> %t.NARROW-U32.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-U32 --input-file=%t.NARROW-U32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-U32.stdout
+# NARROW-U32: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-OP): Reject a computed narrow integer index.
+# Evidence: checkArrayElement direct-narrow-literal rule; prepareArrays runs before scalar constant folding.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<u, 16>) { %array = cir.alloca "cells" align(4) : !ap %value = cir.add %index, %index : !cir.int<u, 16> %result = cir.get_element %array[%value : !cir.int<u, 16>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-OP.stdout 2> %t.NARROW-OP.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-OP --input-file=%t.NARROW-OP.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-OP.stdout
+# NARROW-OP: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-BLOCK): Reject an actual narrow non-entry block argument used as an index.
+# Evidence: Pinned convertToIndexTy returns a no-defining-op index unchanged; A1 deliberately rejects narrow block args.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<s, 16>) { %array = cir.alloca "cells" align(4) : !ap cir.br ^next(%index : !cir.int<s, 16>) ^next(%value: !cir.int<s, 16>): %result = cir.get_element %array[%value : !cir.int<s, 16>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-BLOCK.stdout 2> %t.NARROW-BLOCK.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-BLOCK --input-file=%t.NARROW-BLOCK.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-BLOCK.stdout
+# NARROW-BLOCK: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-MINUS): Reject unary-minus output instead of treating it as a direct narrow negative literal.
+# Evidence: CIROps.td uses cir.minus, not old cir.unary syntax; checkArrayElement rejects non-ConstantOp narrow producers.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<1> : !i %negative = cir.minus %index : !i %result = cir.get_element %array[%negative : !i] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-MINUS.stdout 2> %t.NARROW-MINUS.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-MINUS --input-file=%t.NARROW-MINUS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-MINUS.stdout
+# NARROW-MINUS: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (NARROW-CONST-ATTR): Reject a narrow literal producer carrying extra attributes.
+# Evidence: checkArrayElement requires ConstantOp attrs to be exactly value.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<1> : !cir.int<u, 8> {a1_forbidden = true} %result = cir.get_element %array[%index : !cir.int<u, 8>] : !ap -> !ep cir.return } }' | not %circc translate > %t.NARROW-CONST-ATTR.stdout 2> %t.NARROW-CONST-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=NARROW-CONST-ATTR --input-file=%t.NARROW-CONST-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NARROW-CONST-ATTR.stdout
+# NARROW-CONST-ATTR: error: array element addresses require 64-bit runtime indices or narrow integer literals
+
+# Intent (BITINT-INDEX): Reject BitInt64 as an index at the native fundamental-integer boundary.
+# Evidence: CIRTypeConstraints.td CIR_AnyFundamentalIntType excludes BitInt, even at width 64.
+# Observed: Native operation constraints reject this shape before project validation.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%index: !cir.int<s, 64, bitint>) { %array = cir.alloca "cells" align(4) : !ap %result = cir.get_element %array[%index : !cir.int<s, 64, bitint>] : !ap -> !ep cir.return } }' | not %circc translate > %t.BITINT-INDEX.stdout 2> %t.BITINT-INDEX.stderr
+# RUN: FileCheck %s --check-prefix=BITINT-INDEX --input-file=%t.BITINT-INDEX.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT-INDEX.stdout
+# BITINT-INDEX: error: 'cir.get_element' op operand #1 must be fundamental integer type, but got '!cir.int<s, 64, bitint>'
+
+# Intent (ARRAY-LOAD): Reject an unused aggregate array load.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.load %array : !ap, !a cir.return } }' | not %circc translate > %t.ARRAY-LOAD.stdout 2> %t.ARRAY-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-LOAD --input-file=%t.ARRAY-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-LOAD.stdout
+# ARRAY-LOAD: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ARRAY-COPY): Reject direct array copying between two checked native array objects.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %destination = cir.alloca "other" align(4) : !ap cir.copy %array to %destination : !ap cir.return } }' | not %circc translate > %t.ARRAY-COPY.stdout 2> %t.ARRAY-COPY.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-COPY --input-file=%t.ARRAY-COPY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-COPY.stdout
+# ARRAY-COPY: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-TRUTH): Reject observing the storage token as an escaping array address.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.cast ptr_to_bool %array : !ap -> !cir.bool cir.return } }' | not %circc translate > %t.ESCAPE-TRUTH.stdout 2> %t.ESCAPE-TRUTH.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-TRUTH --input-file=%t.ESCAPE-TRUTH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-TRUTH.stdout
+# ESCAPE-TRUTH: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-BITCAST): Reject bypassing checked decay with a generic array-address cast.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.cast bitcast %array : !ap -> !ep cir.return } }' | not %circc translate > %t.ESCAPE-BITCAST.stdout 2> %t.ESCAPE-BITCAST.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-BITCAST --input-file=%t.ESCAPE-BITCAST.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-BITCAST.stdout
+# ESCAPE-BITCAST: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-COMPARE): Reject array-address comparisons.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.cmp eq %array, %array : !ap cir.return } }' | not %circc translate > %t.ESCAPE-COMPARE.stdout 2> %t.ESCAPE-COMPARE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-COMPARE --input-file=%t.ESCAPE-COMPARE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-COMPARE.stdout
+# ESCAPE-COMPARE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-STRIDE): Reject direct pointer-to-array arithmetic.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<1> : !n %value = cir.ptr_stride %array, %index : (!ap, !n) -> !ap cir.return } }' | not %circc translate > %t.ESCAPE-STRIDE.stdout 2> %t.ESCAPE-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-STRIDE --input-file=%t.ESCAPE-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-STRIDE.stdout
+# ESCAPE-STRIDE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-DIFF): Reject direct pointer-to-array difference.
+# Evidence: checkArrayStorageUsers allows only operand zero of checked decay/GetElement; generic array values/pointers stay outside convertType.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.ptr_diff %array, %array : !ap -> !n cir.return } }' | not %circc translate > %t.ESCAPE-DIFF.stdout 2> %t.ESCAPE-DIFF.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-DIFF --input-file=%t.ESCAPE-DIFF.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-DIFF.stdout
+# ESCAPE-DIFF: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ARRAY-CONSTANT): Reject an unused aggregate array SSA constant.
+# Evidence: checkArrayOperation rejects any direct array result not recognized storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %value = cir.const #cir.zero : !a cir.return } }' | not %circc translate > %t.ARRAY-CONSTANT.stdout 2> %t.ARRAY-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-CONSTANT --input-file=%t.ARRAY-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-CONSTANT.stdout
+# ARRAY-CONSTANT: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+
+# Intent (ARRAY-STORE): Reject an aggregate array store.
+# Evidence: Storage-user whitelist rejects StoreOp; array ConstantOp is also forbidden.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %value = cir.const #cir.zero : !a cir.store %value, %array : !a, !ap cir.return } }' | not %circc translate > %t.ARRAY-STORE.stdout 2> %t.ARRAY-STORE.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-STORE --input-file=%t.ARRAY-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-STORE.stdout
+# ARRAY-STORE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-CALL): Reject passing an array address to a call.
+# Evidence: checkArrayStorageUsers rejects call operands; pointer-to-array declarations are independently forbidden.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap cir.call @consume(%array) : (!ap) -> () cir.return } cir.func private @consume(!ap) }' | not %circc translate > %t.ESCAPE-CALL.stdout 2> %t.ESCAPE-CALL.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-CALL --input-file=%t.ESCAPE-CALL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-CALL.stdout
+# ESCAPE-CALL: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-RETURN): Reject returning an array address.
+# Evidence: Both storage-user and function-result signature guards reject pointer-to-array escape.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() -> !ap { %array = cir.alloca "cells" align(4) : !ap cir.return %array : !ap } }' | not %circc translate > %t.ESCAPE-RETURN.stdout 2> %t.ESCAPE-RETURN.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-RETURN --input-file=%t.ESCAPE-RETURN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-RETURN.stdout
+# ESCAPE-RETURN: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-STORE): Reject storing an array address in another object.
+# Evidence: Storage-user whitelist and pointer-chain signature guard.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%destination: !cir.ptr<!ap>) { %array = cir.alloca "cells" align(4) : !ap cir.store %array, %destination : !ap, !cir.ptr<!ap> cir.return } }' | not %circc translate > %t.ESCAPE-STORE.stdout 2> %t.ESCAPE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-STORE --input-file=%t.ESCAPE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-STORE.stdout
+# ESCAPE-STORE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (ESCAPE-BRANCH): Reject forwarding an array address as a CFG block argument.
+# Evidence: Storage-user whitelist and region block-argument scan both reject array pointers.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap cir.br ^next(%array : !ap) ^next(%address: !ap): cir.return } }' | not %circc translate > %t.ESCAPE-BRANCH.stdout 2> %t.ESCAPE-BRANCH.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-BRANCH --input-file=%t.ESCAPE-BRANCH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-BRANCH.stdout
+# ESCAPE-BRANCH: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (SCOPE-ADDRESS): Reject yielding an array address across a scope result.
+# Evidence: Array storage user whitelist rejects YieldOp; scope result is also a nonstorage array-address producer.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %value = cir.scope { %array = cir.alloca "cells" align(4) : !ap cir.yield %array : !ap } : !ap cir.return } }' | not %circc translate > %t.SCOPE-ADDRESS.stdout 2> %t.SCOPE-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=SCOPE-ADDRESS --input-file=%t.SCOPE-ADDRESS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SCOPE-ADDRESS.stdout
+# SCOPE-ADDRESS: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (SCOPE-VALUE): Reject an array aggregate crossing a scope result.
+# Evidence: checkArrayOperation forbids array SSA results; general preparation accepts only scalar structured results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %value = cir.scope { %aggregate = cir.const #cir.zero : !a cir.yield %aggregate : !a } : !a cir.return } }' | not %circc translate > %t.SCOPE-VALUE.stdout 2> %t.SCOPE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=SCOPE-VALUE --input-file=%t.SCOPE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SCOPE-VALUE.stdout
+# SCOPE-VALUE: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+
+# Intent (UNREACHABLE-USE): Reject a forbidden array-address use in an unreachable block.
+# Evidence: prepareArrays validates all blocks before target lowering skips unreachable blocks.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { cir.return ^dead: %array = cir.alloca "cells" align(4) : !ap %value = cir.cast ptr_to_bool %array : !ap -> !cir.bool cir.return } }' | not %circc translate > %t.UNREACHABLE-USE.stdout 2> %t.UNREACHABLE-USE.stderr
+# RUN: FileCheck %s --check-prefix=UNREACHABLE-USE --input-file=%t.UNREACHABLE-USE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNREACHABLE-USE.stdout
+# UNREACHABLE-USE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported
+
+# Intent (SIGNATURE-VALUE): Reject an unused function declaration with array-bearing value/signature type.
+# Evidence: checkArrayOperation examines declarations and follows pointer chains in signature inputs/results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!a) }' | not %circc translate > %t.SIGNATURE-VALUE.stdout 2> %t.SIGNATURE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-VALUE --input-file=%t.SIGNATURE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-VALUE.stdout
+# SIGNATURE-VALUE: error: array values and pointers to arrays are not supported in function signatures
+
+# Intent (SIGNATURE-ARRAY-PTR): Reject an unused function declaration with array-bearing value/signature type.
+# Evidence: checkArrayOperation examines declarations and follows pointer chains in signature inputs/results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!ap) }' | not %circc translate > %t.SIGNATURE-ARRAY-PTR.stdout 2> %t.SIGNATURE-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-ARRAY-PTR --input-file=%t.SIGNATURE-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-ARRAY-PTR.stdout
+# SIGNATURE-ARRAY-PTR: error: array values and pointers to arrays are not supported in function signatures
+
+# Intent (SIGNATURE-PTR-CHAIN): Reject an unused function declaration with array-bearing value/signature type.
+# Evidence: checkArrayOperation examines declarations and follows pointer chains in signature inputs/results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!cir.ptr<!ap>) }' | not %circc translate > %t.SIGNATURE-PTR-CHAIN.stdout 2> %t.SIGNATURE-PTR-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-PTR-CHAIN --input-file=%t.SIGNATURE-PTR-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-PTR-CHAIN.stdout
+# SIGNATURE-PTR-CHAIN: error: array values and pointers to arrays are not supported in function signatures
+
+# Intent (RESULT-VALUE): Reject an unused function declaration with array-bearing value/signature type.
+# Evidence: checkArrayOperation examines declarations and follows pointer chains in signature inputs/results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused() -> !a }' | not %circc translate > %t.RESULT-VALUE.stdout 2> %t.RESULT-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=RESULT-VALUE --input-file=%t.RESULT-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RESULT-VALUE.stdout
+# RESULT-VALUE: error: array values and pointers to arrays are not supported in function signatures
+
+# Intent (RESULT-ARRAY-PTR): Reject an unused function declaration with array-bearing value/signature type.
+# Evidence: checkArrayOperation examines declarations and follows pointer chains in signature inputs/results.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused() -> !ap }' | not %circc translate > %t.RESULT-ARRAY-PTR.stdout 2> %t.RESULT-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=RESULT-ARRAY-PTR --input-file=%t.RESULT-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RESULT-ARRAY-PTR.stdout
+# RESULT-ARRAY-PTR: error: array values and pointers to arrays are not supported in function signatures
+
+# Intent (POINTER-GLOBAL): Reject a global whose stored value is a pointer-to-array chain.
+# Evidence: checkArrayOperation containsArrayType sees through pointer chains but admits only direct ArrayType global storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @bad : !ap }' | not %circc translate > %t.POINTER-GLOBAL.stdout 2> %t.POINTER-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=POINTER-GLOBAL --input-file=%t.POINTER-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTER-GLOBAL.stdout
+# POINTER-GLOBAL: error: pointer-to-array globals are not supported
+
+# Intent (CHAIN-GLOBAL): Reject a global whose stored value is a pointer-to-array chain.
+# Evidence: checkArrayOperation containsArrayType sees through pointer chains but admits only direct ArrayType global storage.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @bad : !cir.ptr<!ap> }' | not %circc translate > %t.CHAIN-GLOBAL.stdout 2> %t.CHAIN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=CHAIN-GLOBAL --input-file=%t.CHAIN-GLOBAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CHAIN-GLOBAL.stdout
+# CHAIN-GLOBAL: error: pointer-to-array globals are not supported
+
+# Intent (BLOCK-VALUE): Reject unused array-bearing block arguments, including unreachable ones.
+# Evidence: checkArrayOperation scans arguments of every block in every operation region.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { cir.return ^dead(%argument: !a): cir.return } }' | not %circc translate > %t.BLOCK-VALUE.stdout 2> %t.BLOCK-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=BLOCK-VALUE --input-file=%t.BLOCK-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BLOCK-VALUE.stdout
+# BLOCK-VALUE: error: array values and pointers to arrays are not supported as block arguments
+
+# Intent (BLOCK-ARRAY-PTR): Reject unused array-bearing block arguments, including unreachable ones.
+# Evidence: checkArrayOperation scans arguments of every block in every operation region.
+# Observed: Array preflight rejects this input before array normalization.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { cir.return ^dead(%argument: !ap): cir.return } }' | not %circc translate > %t.BLOCK-ARRAY-PTR.stdout 2> %t.BLOCK-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=BLOCK-ARRAY-PTR --input-file=%t.BLOCK-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BLOCK-ARRAY-PTR.stdout
+# BLOCK-ARRAY-PTR: error: array values and pointers to arrays are not supported as block arguments
+
+# Intent (RECORD-FIELD-ONE): Keep one-element arrays rejected as record fields; size == alignment is not a reason to admit them.
+# Evidence: RecordLowering.cpp validateRecord/isSupportedStorageType retain their scalar-field predicate independently of ArrayLowering.
+# Observed: Record field validation rejects the array-bearing field independently.
+# RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1> !r = !cir.struct<"OneArray" {!a}> module { cir.func private @unused(!cir.ptr<!r>) }' | not %circc translate > %t.RECORD-FIELD-ONE.stdout 2> %t.RECORD-FIELD-ONE.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-FIELD-ONE --input-file=%t.RECORD-FIELD-ONE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-FIELD-ONE.stdout
+# RECORD-FIELD-ONE: error: record fields must have supported scalar or pointer types; field index 0 has type '!cir.array<!cir.int<s, 32> x 1>'
+
+# Intent (RECORD-PTR-FIELD): Reject array-pointer fields in records.
+# Evidence: RecordLowering isSupportedStorageType follows field pointer chains and must still reject arrays.
+# Observed: Record field validation rejects the array-bearing field independently.
+# RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1> !r = !cir.struct<"ArrayAddress" {!cir.ptr<!a>}> module { cir.func private @unused(!cir.ptr<!r>) }' | not %circc translate > %t.RECORD-PTR-FIELD.stdout 2> %t.RECORD-PTR-FIELD.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-PTR-FIELD --input-file=%t.RECORD-PTR-FIELD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-PTR-FIELD.stdout
+# RECORD-PTR-FIELD: error: record fields must have supported scalar or pointer types; field index 0 has type '!cir.ptr<!cir.array<!cir.int<s, 32> x 1>>'
+
+# Intent (VOLATILE-LOAD): Reject specialized access through a supported scalar array-element pointer.
+# Evidence: CIRToCpp.cpp lowerLoad/lowerStore specialized access guards remain unchanged.
+# Observed: Array normalization succeeds; scalar memory lowering rejects the specialized access.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %element = cir.get_element %array[%index : !n] : !ap -> !ep %value = cir.load volatile %element : !ep, !i cir.return } }' | not %circc translate > %t.VOLATILE-LOAD.stdout 2> %t.VOLATILE-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=VOLATILE-LOAD --input-file=%t.VOLATILE-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.VOLATILE-LOAD.stdout
+# VOLATILE-LOAD: error: specialized loads are not yet supported
+
+# Intent (ATOMIC-LOAD): Reject specialized access through a supported scalar array-element pointer.
+# Evidence: CIRToCpp.cpp lowerLoad/lowerStore specialized access guards remain unchanged.
+# Observed: Array normalization succeeds; scalar memory lowering rejects the specialized access.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %element = cir.get_element %array[%index : !n] : !ap -> !ep %value = cir.load atomic(seq_cst) %element : !ep, !i cir.return } }' | not %circc translate > %t.ATOMIC-LOAD.stdout 2> %t.ATOMIC-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=ATOMIC-LOAD --input-file=%t.ATOMIC-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ATOMIC-LOAD.stdout
+# ATOMIC-LOAD: error: specialized loads are not yet supported
+
+# Intent (VOLATILE-STORE): Reject specialized access through a supported scalar array-element pointer.
+# Evidence: CIRToCpp.cpp lowerLoad/lowerStore specialized access guards remain unchanged.
+# Observed: Array normalization succeeds; scalar memory lowering rejects the specialized access.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %element = cir.get_element %array[%index : !n] : !ap -> !ep %value = cir.const #cir.int<1> : !i cir.store volatile %value, %element : !i, !ep cir.return } }' | not %circc translate > %t.VOLATILE-STORE.stdout 2> %t.VOLATILE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=VOLATILE-STORE --input-file=%t.VOLATILE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.VOLATILE-STORE.stdout
+# VOLATILE-STORE: error: specialized stores are not yet supported
+
+# Intent (ATOMIC-STORE): Reject specialized access through a supported scalar array-element pointer.
+# Evidence: CIRToCpp.cpp lowerLoad/lowerStore specialized access guards remain unchanged.
+# Observed: Array normalization succeeds; scalar memory lowering rejects the specialized access.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %index = cir.const #cir.int<0> : !n %element = cir.get_element %array[%index : !n] : !ap -> !ep %value = cir.const #cir.int<1> : !i cir.store atomic(seq_cst) %value, %element : !i, !ep cir.return } }' | not %circc translate > %t.ATOMIC-STORE.stdout 2> %t.ATOMIC-STORE.stderr
+# RUN: FileCheck %s --check-prefix=ATOMIC-STORE --input-file=%t.ATOMIC-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ATOMIC-STORE.stdout
+# ATOMIC-STORE: error: specialized stores are not yet supported
+
+# Reject source array symbols that could be shadowed by EmitC's v1 local.
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.array<!i x 3> module { cir.global external @v1 = #cir.zero : !a cir.func @array_global_name() -> !cir.ptr<!i> { %base = cir.get_global @v1 : !cir.ptr<!a> %first = cir.cast array_to_ptrdecay %base : !cir.ptr<!a> -> !cir.ptr<!i> cir.return %first : !cir.ptr<!i> } }' | not %circc translate --language=c11 > %t.NAME-C11.stdout 2> %t.NAME-C11.stderr
+# RUN: FileCheck %s --check-prefix=NAME-C11 --input-file=%t.NAME-C11.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NAME-C11.stdout
+# NAME-C11: error: source symbol 'v1' conflicts with generated local names
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.array<!i x 3> module { cir.global external @v1 = #cir.zero : !a cir.func @array_global_name() -> !cir.ptr<!i> { %base = cir.get_global @v1 : !cir.ptr<!a> %first = cir.cast array_to_ptrdecay %base : !cir.ptr<!a> -> !cir.ptr<!i> cir.return %first : !cir.ptr<!i> } }' | not %circc translate --language=c17 > %t.NAME-C17.stdout 2> %t.NAME-C17.stderr
+# RUN: FileCheck %s --check-prefix=NAME-C17 --input-file=%t.NAME-C17.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NAME-C17.stdout
+# NAME-C17: error: source symbol 'v1' conflicts with generated local names
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.array<!i x 3> module { cir.global external @v1 = #cir.zero : !a cir.func @array_global_name() -> !cir.ptr<!i> { %base = cir.get_global @v1 : !cir.ptr<!a> %first = cir.cast array_to_ptrdecay %base : !cir.ptr<!a> -> !cir.ptr<!i> cir.return %first : !cir.ptr<!i> } }' | not %circc translate --language=c23 > %t.NAME-C23.stdout 2> %t.NAME-C23.stderr
+# RUN: FileCheck %s --check-prefix=NAME-C23 --input-file=%t.NAME-C23.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NAME-C23.stdout
+# NAME-C23: error: source symbol 'v1' conflicts with generated local names
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.array<!i x 3> module { cir.global external @v1 = #cir.zero : !a cir.func @array_global_name() -> !cir.ptr<!i> { %base = cir.get_global @v1 : !cir.ptr<!a> %first = cir.cast array_to_ptrdecay %base : !cir.ptr<!a> -> !cir.ptr<!i> cir.return %first : !cir.ptr<!i> } }' | not %circc translate --language=c++17 > %t.NAME-CPP17.stdout 2> %t.NAME-CPP17.stderr
+# RUN: FileCheck %s --check-prefix=NAME-CPP17 --input-file=%t.NAME-CPP17.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NAME-CPP17.stdout
+# NAME-CPP17: error: source symbol 'v1' conflicts with generated local names
+# RUN: echo '!i = !cir.int<s, 32> !a = !cir.array<!i x 3> module { cir.global external @v1 = #cir.zero : !a cir.func @array_global_name() -> !cir.ptr<!i> { %base = cir.get_global @v1 : !cir.ptr<!a> %first = cir.cast array_to_ptrdecay %base : !cir.ptr<!a> -> !cir.ptr<!i> cir.return %first : !cir.ptr<!i> } }' | not %circc translate --language=c++23 > %t.NAME-CPP23.stdout 2> %t.NAME-CPP23.stderr
+# RUN: FileCheck %s --check-prefix=NAME-CPP23 --input-file=%t.NAME-CPP23.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NAME-CPP23.stdout
+# NAME-CPP23: error: source symbol 'v1' conflicts with generated local names
+
+# Translation-only EXTERNAL admission boundaries. These declarations must not
+# enter either semantic harness or any compiler/linker/runtime command. The total
+# array bit-size query can overflow even though the checked byte product fits.
+
+# Intent (ADMIT-S1): Translation-only external declaration at the exact representable byte bound. Never allocate, compile, link, or run this output.
+# RUN: echo 'module { cir.global "private" external @array_boundary_s1 : !cir.array<!cir.int<s, 8> x 9223372036854775807> }' | %circc translate --language=c++17 --output=%t.ADMIT-S1.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-S1 --match-full-lines --input-file=%t.ADMIT-S1.cpp
+# ADMIT-S1-NOT: {{.}}
+# ADMIT-S1: #include <stdint.h>
+# ADMIT-S1-NEXT: extern int8_t array_boundary_s1[9223372036854775807];
+# ADMIT-S1-NOT: {{.}}
+
+# Intent (ADMIT-S2): Translation-only external declaration at the exact representable byte bound. Never allocate, compile, link, or run this output.
+# RUN: echo 'module { cir.global "private" external @array_boundary_s2 : !cir.array<!cir.int<u, 16> x 4611686018427387903> }' | %circc translate --language=c++17 --output=%t.ADMIT-S2.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-S2 --match-full-lines --input-file=%t.ADMIT-S2.cpp
+# ADMIT-S2-NOT: {{.}}
+# ADMIT-S2: #include <stdint.h>
+# ADMIT-S2-NEXT: extern uint16_t array_boundary_s2[4611686018427387903];
+# ADMIT-S2-NOT: {{.}}
+
+# Intent (ADMIT-S4): Translation-only external declaration at the exact representable byte bound. Never allocate, compile, link, or run this output.
+# RUN: echo 'module { cir.global "private" external @array_boundary_s4 : !cir.array<!cir.int<s, 32> x 2305843009213693951> }' | %circc translate --language=c++17 --output=%t.ADMIT-S4.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-S4 --match-full-lines --input-file=%t.ADMIT-S4.cpp
+# ADMIT-S4-NOT: {{.}}
+# ADMIT-S4: #include <stdint.h>
+# ADMIT-S4-NEXT: extern int32_t array_boundary_s4[2305843009213693951];
+# ADMIT-S4-NOT: {{.}}
+
+# Intent (ADMIT-S8): Translation-only external declaration at the exact representable byte bound. Never allocate, compile, link, or run this output.
+# RUN: echo 'module { cir.global "private" external @array_boundary_s8 : !cir.array<!cir.double x 1152921504606846975> }' | %circc translate --language=c++17 --output=%t.ADMIT-S8.cpp
+# RUN: FileCheck %s --check-prefix=ADMIT-S8 --match-full-lines --input-file=%t.ADMIT-S8.cpp
+# ADMIT-S8-NOT: {{.}}
+# ADMIT-S8: #include <stdint.h>
+# ADMIT-S8-NEXT: extern double array_boundary_s8[1152921504606846975];
+# ADMIT-S8-NOT: {{.}}

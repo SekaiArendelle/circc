@@ -426,5 +426,105 @@ int main() {
   )cir",
                       false))
     return 15;
+
+  // A1 normalization plus scope/switch preparation must affect only the clone.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !n = !cir.int<s, 64>
+    !a = !cir.array<!i x 3>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.func @array_switch(%seed: !i, %selector: !i) -> !i {
+        %result = cir.scope {
+          %array = cir.alloca "cells" align(4) init : !ap
+          %zero = cir.const #cir.int<0> : !n
+          %two = cir.const #cir.int<2> : !n
+          %first = cir.get_element %array[%zero : !n] : !ap -> !ep
+          %last = cir.get_element %array[%two : !n] : !ap -> !ep
+          cir.store %seed, %first : !i, !ep
+          cir.store %seed, %last : !i, !ep
+          cir.switch (%selector : !i) {
+            cir.case (equal, [#cir.int<1> : !i]) {
+              %one = cir.const #cir.int<1> : !i
+              %before = cir.load %first : !ep, !i
+              %after = cir.add %before, %one : !i
+              cir.store %after, %first : !i, !ep
+              cir.break
+            }
+            cir.case (default, []) {
+              cir.break
+            }
+            cir.yield
+          }
+          %left = cir.load %first : !ep, !i
+          %right = cir.load %last : !ep, !i
+          %sum = cir.add %left, %right : !i
+          cir.yield %sum : !i
+        } : !i
+        cir.return %result : !i
+      }
+    }
+  )cir",
+                      true))
+    return 16;
+
+  // This escape must reject before prepareArrays rewrites any GetElement.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !n = !cir.int<s, 64>
+    !a = !cir.array<!i x 3>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.func @early_array_escape(%value: !i) -> !i {
+        %result = cir.scope {
+          %array = cir.alloca "cells" align(4) : !ap
+          %zero = cir.const #cir.int<0> : !n
+          %element = cir.get_element %array[%zero : !n] : !ap -> !ep
+          cir.store %value, %element : !i, !ep
+          %escape = cir.cast ptr_to_bool %array : !ap -> !cir.bool
+          %loaded = cir.load %element : !ep, !i
+          cir.yield %loaded : !i
+        } : !i
+        cir.return %result : !i
+      }
+    }
+  )cir",
+                      false))
+    return 17;
+
+  // Array normalization and switch flattening succeed before saturated add
+  // fails in downstream scalar lowering. The caller keeps the original CIR.
+  if (!checkUnchanged(context, R"cir(
+    !i = !cir.int<s, 32>
+    !n = !cir.int<s, 64>
+    !a = !cir.array<!i x 3>
+    !ap = !cir.ptr<!a>
+    !ep = !cir.ptr<!i>
+    module {
+      cir.func @late_array_failure(%value: !i, %selector: !i) -> !i {
+        %result = cir.scope {
+          %array = cir.alloca "cells" align(4) : !ap
+          %zero = cir.const #cir.int<0> : !n
+          %element = cir.get_element %array[%zero : !n] : !ap -> !ep
+          cir.store %value, %element : !i, !ep
+          cir.switch (%selector : !i) {
+            cir.case (default, []) {
+              cir.store %value, %element : !i, !ep
+              cir.break
+            }
+            cir.yield
+          }
+          %loaded = cir.load %element : !ep, !i
+          %bad = cir.add sat %loaded, %value : !i
+          cir.yield %bad : !i
+        } : !i
+        cir.return %result : !i
+      }
+    }
+  )cir",
+                      false))
+    return 18;
   return 0;
 }

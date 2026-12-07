@@ -1,5 +1,6 @@
 #include "PrepareCIR.h"
 
+#include "ArrayLowering.h"
 #include "PrepareObjects.h"
 
 #include "RecordLowering.h"
@@ -386,10 +387,11 @@ mlir::LogicalResult checkOperation(mlir::Operation *operation) {
         alloca.getCleanupDestSlot() || alloca.getAnnotations())
       return alloca.emitError("dynamic, const, cleanup, and annotated allocas "
                               "are not yet supported");
-    if (!circc::detail::isSupportedStorageType(alloca.getAllocaType()))
+    if (!circc::detail::isSupportedStorageType(alloca.getAllocaType()) &&
+        !circc::detail::isSupportedArrayStorageType(alloca.getAllocaType()))
       return alloca.emitError(
-          "only scalar and supported record static allocas are supported by "
-          "CIR preparation");
+          "only scalar, supported record, and primitive rank-one array static "
+          "allocas are supported by CIR preparation");
     return mlir::success();
   }
 
@@ -471,7 +473,8 @@ circc::prepareCIR(mlir::ModuleOp sourceModule) {
   });
   if (switchPreflight.wasInterrupted())
     return mlir::failure();
-  if (mlir::failed(circc::detail::prepareObjects(*prepared)))
+  if (mlir::failed(circc::detail::prepareObjects(*prepared)) ||
+      mlir::failed(circc::detail::prepareArrays(*prepared)))
     return mlir::failure();
   llvm::SmallVector<cir::FuncOp> structuredFunctions;
 
