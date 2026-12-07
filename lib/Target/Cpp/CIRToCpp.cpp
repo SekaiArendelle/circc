@@ -483,11 +483,12 @@ mlir::LogicalResult lowerGlobal(cir::GlobalOp global, mlir::OpBuilder &builder,
   if (internal && global.isDeclaration())
     return global.emitError(
         "internal global declarations are not yet supported");
+  // As with functions, the toolchain recompiling the emitted source selects DSO
+  // binding, so accept dso_local without reproducing it.
   if (global.getGlobalVisibility() != cir::VisibilityKind::Default ||
-      global.getDsoLocal() || global.getComdat() || global.getAddrSpace() ||
-      global.getTlsModel() || global.getDynTlsRefs() ||
-      global.getStaticLocalGuard() || global.getSection() ||
-      global.getAnnotations() || global.getAliasee())
+      global.getComdat() || global.getAddrSpace() || global.getTlsModel() ||
+      global.getDynTlsRefs() || global.getStaticLocalGuard() ||
+      global.getSection() || global.getAnnotations() || global.getAliasee())
     return global.emitError(
         "global has visibility, ABI, or metadata attributes "
         "that are not yet supported");

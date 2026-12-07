@@ -1,6 +1,6 @@
 # REQUIRES: cir-frontend
-# PIC keeps global linkage within the currently supported metadata profile.
-# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -fPIC -fclangir -emit-cir %S/Inputs/integer-literals-input.cpp -o %t.cir
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -O0 -fclangir -emit-cir %S/Inputs/integer-literals-input.cpp -o %t.cir
+# RUN: FileCheck %s --check-prefix=CIR --input-file=%t.cir
 # RUN: %circc translate --input=%t.cir --language=c++17 --output=%t.cpp17.cpp
 # RUN: FileCheck %s --match-full-lines --input-file=%t.cpp17.cpp
 # RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 %t.cpp17.cpp %S/Inputs/integer-literals-check.c -o %t.cpp17.o0.exe
@@ -25,6 +25,8 @@
 # RUN: FileCheck %s --match-full-lines --input-file=%t.c23.c
 # RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 %t.c23.c %S/Inputs/integer-literals-check.c -o %t.c23.exe
 # RUN: %t.c23.exe
+
+# CIR: cir.global external dso_local @literal_signed_min_global = #cir.int<-9223372036854775808>
 
 # CHECK-NOT: {{.}}
 # CHECK: #include <stdint.h>

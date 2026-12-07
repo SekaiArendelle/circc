@@ -109,7 +109,9 @@ distinctions erased by the frontend. This is not yet general C++23 coverage.
 The frontend input contract is the supported subset of the pinned compiler's
 ordinary `-O0 -fclangir -emit-cir` output. Translation emits source for
 recompilation; it does not preserve an original target's ABI, linker names, or
-arbitrary target-specific attributes. Current layout checks assume conventional
+arbitrary target-specific attributes. DSO-local binding is selected again during
+recompilation; the original non-preemption and relocation policy is not
+preserved. Current layout checks assume conventional
 64-bit scalar/pointer alignment. Explicit incompatible DLTI layouts are
 rejected, as are inherited layouts on modules passed through the API. Pointer
 stride and difference use unsigned address arithmetic rather than typed C

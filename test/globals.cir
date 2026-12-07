@@ -10,16 +10,16 @@
 // CHECK-NEXT: #include <stddef.h>
 
 module {
-  cir.global "private" external @declaration : !cir.int<s, 32>
+  cir.global "private" external dso_local @declaration : !cir.int<s, 32>
 // CHECK-NEXT: extern int32_t declaration;
 
-  cir.global external @value = #cir.int<12> : !cir.int<s, 32> {alignment = 4 : i64}
+  cir.global external dso_local @value = #cir.int<12> : !cir.int<s, 32> {alignment = 4 : i64}
 // CHECK-NEXT: int32_t value = 12;
 
-  cir.global constant external @answer = #cir.int<42> : !cir.int<s, 32>
+  cir.global constant external dso_local @answer = #cir.int<42> : !cir.int<s, 32>
 // CHECK-NEXT: extern const int32_t answer = 42;
 
-  cir.global "private" constant internal @local = #cir.int<-7> : !cir.int<s, 32>
+  cir.global "private" constant internal dso_local @local = #cir.int<-7> : !cir.int<s, 32>
 // CHECK-NEXT: static const int32_t local = -7;
 
   cir.global "private" constant external @constant_declaration : !cir.int<s, 32>

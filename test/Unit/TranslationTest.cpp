@@ -234,7 +234,7 @@ int main() {
   // attributes unchanged for local values and global initializers.
   if (!checkUnchanged(context, R"cir(
     module {
-      cir.global external @minimum = #cir.int<-9223372036854775808> : !cir.int<s, 64>
+      cir.global external dso_local @minimum = #cir.int<-9223372036854775808> : !cir.int<s, 64>
       cir.global external @highbit = #cir.int<9223372036854775808> : !cir.int<u, 64>
       cir.global external @maximum = #cir.int<18446744073709551615> : !cir.int<u, 64>
       cir.func @signed_boundary() -> !cir.int<s, 64> {
