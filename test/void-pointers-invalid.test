@@ -17,7 +17,7 @@
 # Require a supported pointee at both endpoints of a void* bitcast.
 # The bounded array-pointer guard rejects this endpoint before bitcast lowering.
 # RUN: echo '!v = !cir.ptr<!cir.void> !a = !cir.ptr<!cir.array<!cir.int<s, 32> x 2>> module { cir.func @f(%value: !v) -> !a { %result = cir.cast bitcast %value : !v -> !a cir.return %result : !a } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-POINTEE
-# VOID-POINTEE: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+# VOID-POINTEE: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported
 
 # Keep direct void* arithmetic outside the scalar-pointee whitelist.
 # RUN: echo '!v = !cir.ptr<!cir.void> !n = !cir.int<s, 64> module { cir.func @f(%base: !v, %count: !n) -> !v { %result = cir.ptr_stride %base, %count : (!v, !n) -> !v cir.return %result : !v } }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VOID-STRIDE

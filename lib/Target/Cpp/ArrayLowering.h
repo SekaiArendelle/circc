@@ -14,6 +14,7 @@ class LangOptions;
 } // namespace clang
 
 namespace cir {
+class GetMemberOp;
 class GlobalOp;
 } // namespace cir
 
@@ -21,9 +22,17 @@ namespace circc::detail {
 
 /// Accept only positive fixed rank-one arrays of fundamental 8/16/32/64-bit
 /// integers, bool, float, or double, with extent and byte size in int64_t.
-/// This storage-only predicate must not be used for scalar values, pointer
-/// pointees, record fields, or function/block argument types.
+/// Used only for direct storage and the field-only record storage branch,
+/// never general scalar values, pointer pointees, or function/block arguments.
 bool isSupportedArrayStorageType(mlir::Type type);
+
+/// Validate a direct default-space GetMember array origin, its exact admitted
+/// complete record field, name/index properties only, and every storage user.
+/// Only checked decay/GetElement may use it, even in unreachable code.
+/// RecordOps alone lowers the origin to a tagged scalar first-element pointer.
+/// Module ABI validation is still required before lowering any record
+/// operation.
+mlir::LogicalResult checkArrayMemberAddress(cir::GetMemberOp member);
 
 /// Convert an array object type to native EmitC ArrayType after checking the
 /// element layout. Never call general convertType on an array storage address;
@@ -59,7 +68,7 @@ mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule,
 /// aligned native ArrayType field, and its lvalue MemberOp result is the same
 /// storage token used for naturally aligned A1 arrays. Run after record
 /// declarations and before globals/functions. Source record admission and
-/// general type conversion remain unchanged.
+/// general type conversion stay separate from this standalone wrapper path.
 mlir::LogicalResult
 lowerArrayStorageDeclarations(mlir::ModuleOp sourceModule,
                               mlir::OpBuilder &builder,
@@ -72,12 +81,16 @@ lowerArrayGlobalAlignment(cir::GlobalOp global, mlir::OpBuilder &builder,
                           const clang::LangOptions &languageOptions);
 
 /// Recognize array allocas, array global addresses, and array_to_ptrdecay.
-/// Unlike scalar addresses, an array storage address maps to a native ArrayType
-/// object token in values, never to LValueType<ArrayType>,
-/// PointerType<ArrayType>, or an entry in addressedObjects. Validate all its
-/// users before creating that token; only checked decay/GetElement are allowed
-/// (GetElement is normalized by prepareArrays). Scalar element pointers use the
-/// ordinary lowering.
+/// Direct Alloca/GetGlobal storage still maps to a native ArrayType object
+/// token in values. A checked GetMember origin instead maps, only in RecordOps,
+/// to an exact scalar first-element pointer; its checked defining op is the
+/// tag. Decay forwards that pointer only for that exact member origin; all
+/// other origins must still map to native ArrayType. Never create an array
+/// LValue, pointer-to-array, or addressedObjects entry for either
+/// representation. Validate every user first; only checked decay/GetElement are
+/// allowed (GetElement is normalized by prepareArrays). Scalar element pointers
+/// use ordinary lowering. Array dispatch leaves GetMember emission to
+/// RecordOps.
 std::optional<mlir::LogicalResult>
 lowerArrayOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
                     llvm::DenseMap<mlir::Value, mlir::Value> &values);

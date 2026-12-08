@@ -1,3 +1,4 @@
+#include "ArrayLowering.h"
 #include "CppLowering.h"
 #include "RecordLowering.h"
 
@@ -17,8 +18,15 @@ lowerMemberAddress(cir::GetMemberOp member, mlir::OpBuilder &builder,
       member.getIndex() >= record.getNumElements())
     return member.emitError("member addresses require a supported complete "
                             "struct type");
+  auto array = mlir::dyn_cast<cir::ArrayType>(member.getType().getPointee());
+  if (array && mlir::failed(checkArrayMemberAddress(member)))
+    return mlir::failure();
+  // Only a checked array member is represented by a scalar first-element
+  // pointer. General type conversion continues to reject pointers to arrays.
+  auto pointer =
+      array ? cir::PointerType::get(array.getElementType()) : member.getType();
   auto base = lookup(member.getAddr(), member, values);
-  auto resultType = convertType(member.getType(), member, builder);
+  auto resultType = convertType(pointer, member, builder);
   if (mlir::failed(base) || mlir::failed(resultType))
     return mlir::failure();
 

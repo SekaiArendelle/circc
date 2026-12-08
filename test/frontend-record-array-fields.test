@@ -1,0 +1,1163 @@
+# Parameterized constructors, explicit-this methods, references and record copy.
+# REQUIRES: cir-frontend
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -O0 -fclangir -emit-cir %S/Inputs/record-array-fields-input.cpp -o %t.cir
+# RUN: FileCheck %s --check-prefix=CIR --match-full-lines --input-file=%t.cir
+# RUN: %circc translate --input=%t.cir --language=c11 --output=%t.c11
+# RUN: FileCheck %s --check-prefixes=CHECK,COLD --match-full-lines --input-file=%t.c11
+# RUN: cat %t.c11 %S/Inputs/record-array-fields-check.c > %t.c11.joined
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O0 -DRAF_FRONTEND=1 %t.c11.joined -o %t.c11.o0.exe
+# RUN: %t.c11.o0.exe
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 -DRAF_FRONTEND=1 %t.c11.joined -o %t.c11.o2.exe
+# RUN: %t.c11.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c17 --output=%t.c17
+# RUN: FileCheck %s --check-prefixes=CHECK,COLD --match-full-lines --input-file=%t.c17
+# RUN: cat %t.c17 %S/Inputs/record-array-fields-check.c > %t.c17.joined
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 -DRAF_FRONTEND=1 %t.c17.joined -o %t.c17.o0.exe
+# RUN: %t.c17.o0.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -DRAF_FRONTEND=1 %t.c17.joined -o %t.c17.o2.exe
+# RUN: %t.c17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c23 --output=%t.c23
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.c23
+# RUN: cat %t.c23 %S/Inputs/record-array-fields-check.c > %t.c23.joined
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O0 -DRAF_FRONTEND=1 %t.c23.joined -o %t.c23.o0.exe
+# RUN: %t.c23.o0.exe
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -DRAF_FRONTEND=1 %t.c23.joined -o %t.c23.o2.exe
+# RUN: %t.c23.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c++17 --output=%t.cxx17
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cxx17
+# RUN: cat %t.cxx17 %S/Inputs/record-array-fields-check.c > %t.cxx17.joined
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 -DRAF_FRONTEND=1 %t.cxx17.joined -o %t.cxx17.o0.exe
+# RUN: %t.cxx17.o0.exe
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 -DRAF_FRONTEND=1 %t.cxx17.joined -o %t.cxx17.o2.exe
+# RUN: %t.cxx17.o2.exe
+# RUN: %circc translate --input=%t.cir --language=c++23 --output=%t.cxx23
+# RUN: FileCheck %s --check-prefixes=CHECK --match-full-lines --input-file=%t.cxx23
+# RUN: cat %t.cxx23 %S/Inputs/record-array-fields-check.c > %t.cxx23.joined
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O0 -DRAF_FRONTEND=1 %t.cxx23.joined -o %t.cxx23.o0.exe
+# RUN: %t.cxx23.o0.exe
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 -DRAF_FRONTEND=1 %t.cxx23.joined -o %t.cxx23.o2.exe
+# RUN: %t.cxx23.o2.exe
+# RUN: %circc translate --input=%t.cir --output=%t.default.cpp
+# RUN: diff %t.cxx17 %t.default.cpp
+
+# CIR-NOT: {{.}}
+# CIR: !s32i = !cir.int<s, 32>
+# CIR-NEXT: !s64i = !cir.int<s, 64>
+# CIR-NEXT: !u16i = !cir.int<u, 16>
+# CIR-NEXT: !u8i = !cir.int<u, 8>
+# CIR-NEXT: #loc11 = loc({{.*}})
+# CIR-NEXT: #loc12 = loc({{.*}})
+# CIR-NEXT: #loc13 = loc({{.*}})
+# CIR-NEXT: #loc43 = loc({{.*}})
+# CIR-NEXT: #loc44 = loc({{.*}})
+# CIR-NEXT: #loc45 = loc({{.*}})
+# CIR-NEXT: #loc62 = loc({{.*}})
+# CIR-NEXT: #loc63 = loc({{.*}})
+# CIR-NEXT: #loc64 = loc({{.*}})
+# CIR-NEXT: #loc72 = loc({{.*}})
+# CIR-NEXT: #loc73 = loc({{.*}})
+# CIR-NEXT: #loc74 = loc({{.*}})
+# CIR-NEXT: #loc75 = loc({{.*}})
+# CIR-NEXT: #loc84 = loc({{.*}})
+# CIR-NEXT: #loc85 = loc({{.*}})
+# CIR-NEXT: #loc86 = loc({{.*}})
+# CIR-NEXT: #loc87 = loc({{.*}})
+# CIR-NEXT: #loc96 = loc({{.*}})
+# CIR-NEXT: #loc97 = loc({{.*}})
+# CIR-NEXT: #loc109 = loc({{.*}})
+# CIR-NEXT: #loc110 = loc({{.*}})
+# CIR-NEXT: #loc111 = loc({{.*}})
+# CIR-NEXT: #loc112 = loc({{.*}})
+# CIR-NEXT: #loc190 = loc({{.*}})
+# CIR-NEXT: #loc191 = loc({{.*}})
+# CIR-NEXT: #loc192 = loc({{.*}})
+# CIR-NEXT: #loc203 = loc({{.*}})
+# CIR-NEXT: #loc204 = loc({{.*}})
+# CIR-NEXT: #loc205 = loc({{.*}})
+# CIR-NEXT: #loc213 = loc({{.*}})
+# CIR-NEXT: #loc214 = loc({{.*}})
+# CIR-NEXT: #loc235 = loc({{.*}})
+# CIR-NEXT: #loc248 = loc({{.*}})
+# CIR-NEXT: #loc254 = loc({{.*}})
+# CIR-NEXT: #loc257 = loc({{.*}})
+# CIR-NEXT: #loc258 = loc({{.*}})
+# CIR-NEXT: #loc261 = loc({{.*}})
+# CIR-NEXT: #loc262 = loc({{.*}})
+# CIR-NEXT: #loc265 = loc({{.*}})
+# CIR-NEXT: #loc271 = loc({{.*}})
+# CIR-NEXT: #loc272 = loc({{.*}})
+# CIR-NEXT: #loc291 = loc({{.*}})
+# CIR-NEXT: #loc295 = loc({{.*}})
+# CIR-NEXT: #loc298 = loc({{.*}})
+# CIR-NEXT: !rec_BraceOwner = !cir.struct<class "BraceOwner" {!cir.array<!s32i x 3>}>
+# CIR-NEXT: !rec_Owner = !cir.struct<class "Owner" {!s32i, !cir.array<!s32i x 5>, !s32i}>
+# CIR-NEXT: !rec_Plain = !cir.struct<"Plain" {!u8i, !cir.array<!s32i x 5>, !u16i}>
+# CIR-NEXT: module @"{{.*}}" attributes {cir.lang = #cir.lang<cxx>, cir.module_asm = [], cir.record_layouts = {BraceOwner = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 4>, Owner = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 4>, Plain = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 4>}, cir.triple = "x86_64-unknown-linux-gnu", dlti.dl_spec = #dlti.dl_spec<!llvm.ptr<270> = dense<32> : vector<4xi64>, !llvm.ptr<271> = dense<32> : vector<4xi64>, !llvm.ptr<272> = dense<64> : vector<4xi64>, i64 = dense<64> : vector<2xi64>, i128 = dense<128> : vector<2xi64>, f80 = dense<128> : vector<2xi64>, !llvm.ptr = dense<64> : vector<4xi64>, i1 = dense<8> : vector<2xi64>, i8 = dense<8> : vector<2xi64>, i16 = dense<16> : vector<2xi64>, i32 = dense<32> : vector<2xi64>, f16 = dense<16> : vector<2xi64>, f64 = dense<64> : vector<2xi64>, f128 = dense<128> : vector<2xi64>, "dlti.endianness" = "little", "dlti.mangling_mode" = "e", "dlti.legal_int_widths" = array<i32: 8, 16, 32, 64>, "dlti.stack_alignment" = 128 : i64>} {
+# CIR-NEXT:   cir.global external dso_local @raf_seed_count = #cir.int<0> : !s32i {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @raf_read0 = #cir.int<0> : !s32i {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @raf_read2 = #cir.int<0> : !s32i {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @raf_read4 = #cir.int<0> : !s32i {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_ZN5OwnerC2Ei(%arg0: !cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) func_info<#cir.cxx_ctor<!rec_Owner, custom>> attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "this" align(8) init : !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "seed" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_Owner>, !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_Owner>>, !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %3 = cir.const #cir.int<41> : !s32i loc({{.*}})
+# CIR-NEXT:     %4 = cir.get_member %2[0] {name = "before_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %3, %4 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %5 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %6 = cir.const #cir.int<9> : !s32i loc({{.*}})
+# CIR-NEXT:     %7 = cir.sub nsw %5, %6 : !s32i loc({{.*}})
+# CIR-NEXT:     %8 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %9 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %10 = cir.get_element %9[%8 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %7, %10 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %11 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %12 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT:     %13 = cir.sub nsw %11, %12 : !s32i loc({{.*}})
+# CIR-NEXT:     %14 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT:     %15 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %16 = cir.get_element %15[%14 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %13, %16 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %17 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %18 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %19 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %20 = cir.get_element %19[%18 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %17, %20 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %21 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %22 = cir.const #cir.int<5> : !s32i loc({{.*}})
+# CIR-NEXT:     %23 = cir.add nsw %21, %22 : !s32i loc({{.*}})
+# CIR-NEXT:     %24 = cir.const #cir.int<3> : !s64i loc({{.*}})
+# CIR-NEXT:     %25 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %26 = cir.get_element %25[%24 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %23, %26 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %27 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<13> : !s32i loc({{.*}})
+# CIR-NEXT:     %29 = cir.add nsw %27, %28 : !s32i loc({{.*}})
+# CIR-NEXT:     %30 = cir.const #cir.int<4> : !s64i loc({{.*}})
+# CIR-NEXT:     %31 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %32 = cir.get_element %31[%30 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %29, %32 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %33 = cir.const #cir.int<13398> : !s32i loc({{.*}})
+# CIR-NEXT:     %34 = cir.get_member %2[2] {name = "after_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %33, %34 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.return loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func private dso_local @_ZN5OwnerC1Ei(!cir.ptr<!rec_Owner>, !s32i) alias(@_ZN5OwnerC2Ei) func_info<#cir.cxx_ctor<!rec_Owner, custom>> loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_ZN5Owner6mutateEi(%arg0: !cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "this" align(8) init : !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "delta" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_Owner>, !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_Owner>>, !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %4 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %5 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_element %5[%4 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %7 = cir.load align(4) %6 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %8 = cir.add nsw %7, %3 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %8, %6 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %9 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %10 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %11 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %12 = cir.get_element %11[%10 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %13 = cir.load align(4) %12 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %14 = cir.sub nsw %13, %9 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %14, %12 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %15 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     %16 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %17 = cir.mul nsw %15, %16 : !s32i loc({{.*}})
+# CIR-NEXT:     %18 = cir.const #cir.int<4> : !s64i loc({{.*}})
+# CIR-NEXT:     %19 = cir.get_member %2[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %20 = cir.get_element %19[%18 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %21 = cir.load align(4) %20 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %22 = cir.add nsw %21, %17 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %22, %20 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.return loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_ZNK5Owner4readEi(%arg0: !cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) -> (!s32i {llvm.noundef}) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "this" align(8) init : !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "index" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_Owner>, !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_Owner>>, !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %4 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.cast integral %4 : !s32i -> !s64i loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_member %3[1] {name = "cells_"} : !cir.ptr<!rec_Owner> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %7 = cir.get_element %6[%5 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %8 = cir.load align(4) %7 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %8, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %9 = cir.load %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %9 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_Z14owner_read_ptrPK5Owneri(%arg0: !cir.ptr<!rec_Owner> {llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) -> (!s32i {llvm.noundef}) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "object" align(8) init : !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "index" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_Owner>, !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load align(8) %0 : !cir.ptr<!cir.ptr<!rec_Owner>>, !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %4 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.call @_ZNK5Owner4readEi(%3, %4) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     cir.store %5, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %6 = cir.load %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %6 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_Z14owner_read_refRK5Owneri(%arg0: !cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) -> (!s32i {llvm.noundef}) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "object" align(8) init const : !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "index" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_Owner>, !cir.ptr<!cir.ptr<!rec_Owner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_Owner>>, !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %4 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.call @_ZNK5Owner4readEi(%3, %4) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     cir.store %5, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %6 = cir.load %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %6 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @raf_seed(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "value" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.get_global @raf_seed_count : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load align(4) %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %4 = cir.inc nsw %3 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %4, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %5 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %5, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %6 = cir.load %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %6 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func private @raf_observe_owner(!cir.ptr<!rec_Owner> {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:   cir.func private @raf_observe_plain(!cir.ptr<!rec_Plain> {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @raf_frontend_run(%arg0: !s32i {llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "seed" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "delta" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "object" align(4) init : !cir.ptr<!rec_Owner> loc({{.*}})
+# CIR-NEXT:     %3 = cir.alloca "original" align(4) : !cir.ptr<!rec_Plain> loc({{.*}})
+# CIR-NEXT:     %4 = cir.alloca "copy" align(4) init : !cir.ptr<!rec_Plain> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %5 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_global @raf_seed_count : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %5, %6 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %7 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %8 = cir.call @raf_seed(%7) : (!s32i {llvm.noundef}) -> !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @_ZN5OwnerC1Ei(%2, %8) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %9 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_owner(%2, %9) : (!cir.ptr<!rec_Owner> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %10 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @_ZN5Owner6mutateEi(%2, %10) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %11 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_owner(%2, %11) : (!cir.ptr<!rec_Owner> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %12 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:     %13 = cir.call @_Z14owner_read_ptrPK5Owneri(%2, %12) : (!cir.ptr<!rec_Owner> {llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %14 = cir.get_global @raf_read0 : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %13, %14 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %15 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     %16 = cir.call @_Z14owner_read_refRK5Owneri(%2, %15) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %17 = cir.get_global @raf_read2 : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %16, %17 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %18 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:     %19 = cir.call @_ZNK5Owner4readEi(%2, %18) : (!cir.ptr<!rec_Owner> {llvm.align = 4 : i64, llvm.dereferenceable = 28 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %20 = cir.get_global @raf_read4 : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %19, %20 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %21 = cir.const #cir.int<61> : !u8i loc({{.*}})
+# CIR-NEXT:     %22 = cir.get_member %3[0] {name = "before"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %21, %22 : !u8i, !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %23 = cir.const #cir.int<-19> : !s32i loc({{.*}})
+# CIR-NEXT:     %24 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %25 = cir.get_member %3[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %26 = cir.get_element %25[%24 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %23, %26 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %27 = cir.const #cir.int<23> : !s32i loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT:     %29 = cir.get_member %3[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %30 = cir.get_element %29[%28 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %27, %30 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %31 = cir.const #cir.int<-31> : !s32i loc({{.*}})
+# CIR-NEXT:     %32 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %33 = cir.get_member %3[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %34 = cir.get_element %33[%32 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %31, %34 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %35 = cir.const #cir.int<47> : !s32i loc({{.*}})
+# CIR-NEXT:     %36 = cir.const #cir.int<3> : !s64i loc({{.*}})
+# CIR-NEXT:     %37 = cir.get_member %3[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %38 = cir.get_element %37[%36 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %35, %38 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %39 = cir.const #cir.int<-59> : !s32i loc({{.*}})
+# CIR-NEXT:     %40 = cir.const #cir.int<4> : !s64i loc({{.*}})
+# CIR-NEXT:     %41 = cir.get_member %3[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %42 = cir.get_element %41[%40 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %39, %42 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %43 = cir.const #cir.int<48879> : !u16i loc({{.*}})
+# CIR-NEXT:     %44 = cir.get_member %3[2] {name = "after"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!u16i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %43, %44 : !u16i, !cir.ptr<!u16i> loc({{.*}})
+# CIR-NEXT:     cir.copy %3 align(4) to %4 align(4) : !cir.ptr<!rec_Plain> loc({{.*}})
+# CIR-NEXT:     %45 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_plain(%3, %45) : (!cir.ptr<!rec_Plain> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %46 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_plain(%4, %46) : (!cir.ptr<!rec_Plain> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %47 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %48 = cir.const #cir.int<99> : !s32i loc({{.*}})
+# CIR-NEXT:     %49 = cir.add nsw %47, %48 : !s32i loc({{.*}})
+# CIR-NEXT:     %50 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %51 = cir.get_member %4[1] {name = "cells"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!cir.array<!s32i x 5>> loc({{.*}})
+# CIR-NEXT:     %52 = cir.get_element %51[%50 : !s64i] : !cir.ptr<!cir.array<!s32i x 5>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %49, %52 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %53 = cir.const #cir.int<77> : !u8i loc({{.*}})
+# CIR-NEXT:     %54 = cir.get_member %4[0] {name = "before"} : !cir.ptr<!rec_Plain> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %53, %54 : !u8i, !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %55 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_plain(%3, %55) : (!cir.ptr<!rec_Plain> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %56 = cir.const #cir.int<5> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @raf_observe_plain(%4, %56) : (!cir.ptr<!rec_Plain> {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     cir.return loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_ZN10BraceOwnerC2Ei(%arg0: !cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) func_info<#cir.cxx_ctor<!rec_BraceOwner, custom>> attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "this" align(8) init : !cir.ptr<!cir.ptr<!rec_BraceOwner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "seed" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_BraceOwner>, !cir.ptr<!cir.ptr<!rec_BraceOwner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_BraceOwner>>, !cir.ptr<!rec_BraceOwner> loc({{.*}})
+# CIR-NEXT:     %3 = cir.get_member %2[0] {name = "cells_"} : !cir.ptr<!rec_BraceOwner> -> !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT:     %4 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %5 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %5, %4 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %6 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT:     %7 = cir.ptr_stride %4, %6 : (!cir.ptr<!s32i>, !s64i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %8 = cir.const #cir.int<-2> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %8, %7 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %9 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %10 = cir.ptr_stride %4, %9 : (!cir.ptr<!s32i>, !s64i) -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %11 = cir.const #cir.int<7> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %11, %10 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.return loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func private dso_local @_ZN10BraceOwnerC1Ei(!cir.ptr<!rec_BraceOwner>, !s32i) alias(@_ZN10BraceOwnerC2Ei) func_info<#cir.cxx_ctor<!rec_BraceOwner, custom>> loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @_ZNK10BraceOwner4readEi(%arg0: !cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef} loc({{.*}}), %arg1: !s32i {llvm.noundef} loc({{.*}})) -> (!s32i {llvm.noundef}) attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "this" align(8) init : !cir.ptr<!cir.ptr<!rec_BraceOwner>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "index" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !cir.ptr<!rec_BraceOwner>, !cir.ptr<!cir.ptr<!rec_BraceOwner>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg1, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!rec_BraceOwner>>, !cir.ptr<!rec_BraceOwner> loc({{.*}})
+# CIR-NEXT:     %4 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.cast integral %4 : !s32i -> !s64i loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_member %3[0] {name = "cells_"} : !cir.ptr<!rec_BraceOwner> -> !cir.ptr<!cir.array<!s32i x 3>> loc({{.*}})
+# CIR-NEXT:     %7 = cir.get_element %6[%5 : !s64i] : !cir.ptr<!cir.array<!s32i x 3>> -> !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %8 = cir.load align(4) %7 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %8, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %9 = cir.load %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %9 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @raf_brace_probe(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "seed" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "object" align(4) init : !cir.ptr<!rec_BraceOwner> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @_ZN10BraceOwnerC1Ei(%2, %3) : (!cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %4 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.call @_ZNK10BraceOwner4readEi(%2, %4) : (!cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %6 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     %7 = cir.call @_ZNK10BraceOwner4readEi(%2, %6) : (!cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %8 = cir.add nsw %5, %7 : !s32i loc({{.*}})
+# CIR-NEXT:     %9 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     %10 = cir.call @_ZNK10BraceOwner4readEi(%2, %9) : (!cir.ptr<!rec_BraceOwner> {llvm.align = 4 : i64, llvm.dereferenceable = 12 : i64, llvm.nonnull, llvm.noundef}, !s32i {llvm.noundef}) -> (!s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:     %11 = cir.add nsw %8, %10 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %11, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %12 = cir.load %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %12 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT: } loc({{.*}})
+# CIR-NEXT: #loc = loc({{.*}})
+# CIR-NEXT: #loc1 = loc({{.*}})
+# CIR-NEXT: #loc2 = loc({{.*}})
+# CIR-NEXT: #loc3 = loc({{.*}})
+# CIR-NEXT: #loc4 = loc({{.*}})
+# CIR-NEXT: #loc5 = loc({{.*}})
+# CIR-NEXT: #loc6 = loc({{.*}})
+# CIR-NEXT: #loc7 = loc({{.*}})
+# CIR-NEXT: #loc8 = loc({{.*}})
+# CIR-NEXT: #loc9 = loc({{.*}})
+# CIR-NEXT: #loc10 = loc({{.*}})
+# CIR-NEXT: #loc14 = loc({{.*}})
+# CIR-NEXT: #loc15 = loc({{.*}})
+# CIR-NEXT: #loc16 = loc({{.*}})
+# CIR-NEXT: #loc17 = loc({{.*}})
+# CIR-NEXT: #loc18 = loc({{.*}})
+# CIR-NEXT: #loc19 = loc({{.*}})
+# CIR-NEXT: #loc20 = loc({{.*}})
+# CIR-NEXT: #loc21 = loc({{.*}})
+# CIR-NEXT: #loc22 = loc({{.*}})
+# CIR-NEXT: #loc23 = loc({{.*}})
+# CIR-NEXT: #loc24 = loc({{.*}})
+# CIR-NEXT: #loc25 = loc({{.*}})
+# CIR-NEXT: #loc26 = loc({{.*}})
+# CIR-NEXT: #loc27 = loc({{.*}})
+# CIR-NEXT: #loc28 = loc({{.*}})
+# CIR-NEXT: #loc29 = loc({{.*}})
+# CIR-NEXT: #loc30 = loc({{.*}})
+# CIR-NEXT: #loc31 = loc({{.*}})
+# CIR-NEXT: #loc32 = loc({{.*}})
+# CIR-NEXT: #loc33 = loc({{.*}})
+# CIR-NEXT: #loc34 = loc({{.*}})
+# CIR-NEXT: #loc35 = loc({{.*}})
+# CIR-NEXT: #loc36 = loc({{.*}})
+# CIR-NEXT: #loc37 = loc({{.*}})
+# CIR-NEXT: #loc38 = loc({{.*}})
+# CIR-NEXT: #loc39 = loc({{.*}})
+# CIR-NEXT: #loc40 = loc({{.*}})
+# CIR-NEXT: #loc41 = loc({{.*}})
+# CIR-NEXT: #loc42 = loc({{.*}})
+# CIR-NEXT: #loc46 = loc({{.*}})
+# CIR-NEXT: #loc47 = loc({{.*}})
+# CIR-NEXT: #loc48 = loc({{.*}})
+# CIR-NEXT: #loc49 = loc({{.*}})
+# CIR-NEXT: #loc50 = loc({{.*}})
+# CIR-NEXT: #loc51 = loc({{.*}})
+# CIR-NEXT: #loc52 = loc({{.*}})
+# CIR-NEXT: #loc53 = loc({{.*}})
+# CIR-NEXT: #loc54 = loc({{.*}})
+# CIR-NEXT: #loc55 = loc({{.*}})
+# CIR-NEXT: #loc56 = loc({{.*}})
+# CIR-NEXT: #loc57 = loc({{.*}})
+# CIR-NEXT: #loc58 = loc({{.*}})
+# CIR-NEXT: #loc59 = loc({{.*}})
+# CIR-NEXT: #loc60 = loc({{.*}})
+# CIR-NEXT: #loc61 = loc({{.*}})
+# CIR-NEXT: #loc65 = loc({{.*}})
+# CIR-NEXT: #loc66 = loc({{.*}})
+# CIR-NEXT: #loc67 = loc({{.*}})
+# CIR-NEXT: #loc68 = loc({{.*}})
+# CIR-NEXT: #loc69 = loc({{.*}})
+# CIR-NEXT: #loc70 = loc({{.*}})
+# CIR-NEXT: #loc71 = loc({{.*}})
+# CIR-NEXT: #loc76 = loc({{.*}})
+# CIR-NEXT: #loc77 = loc({{.*}})
+# CIR-NEXT: #loc78 = loc({{.*}})
+# CIR-NEXT: #loc79 = loc({{.*}})
+# CIR-NEXT: #loc80 = loc({{.*}})
+# CIR-NEXT: #loc81 = loc({{.*}})
+# CIR-NEXT: #loc82 = loc({{.*}})
+# CIR-NEXT: #loc83 = loc({{.*}})
+# CIR-NEXT: #loc88 = loc({{.*}})
+# CIR-NEXT: #loc89 = loc({{.*}})
+# CIR-NEXT: #loc90 = loc({{.*}})
+# CIR-NEXT: #loc91 = loc({{.*}})
+# CIR-NEXT: #loc92 = loc({{.*}})
+# CIR-NEXT: #loc93 = loc({{.*}})
+# CIR-NEXT: #loc94 = loc({{.*}})
+# CIR-NEXT: #loc95 = loc({{.*}})
+# CIR-NEXT: #loc98 = loc({{.*}})
+# CIR-NEXT: #loc99 = loc({{.*}})
+# CIR-NEXT: #loc100 = loc({{.*}})
+# CIR-NEXT: #loc101 = loc({{.*}})
+# CIR-NEXT: #loc102 = loc({{.*}})
+# CIR-NEXT: #loc103 = loc({{.*}})
+# CIR-NEXT: #loc104 = loc({{.*}})
+# CIR-NEXT: #loc105 = loc({{.*}})
+# CIR-NEXT: #loc106 = loc({{.*}})
+# CIR-NEXT: #loc107 = loc({{.*}})
+# CIR-NEXT: #loc108 = loc({{.*}})
+# CIR-NEXT: #loc113 = loc({{.*}})
+# CIR-NEXT: #loc114 = loc({{.*}})
+# CIR-NEXT: #loc115 = loc({{.*}})
+# CIR-NEXT: #loc116 = loc({{.*}})
+# CIR-NEXT: #loc117 = loc({{.*}})
+# CIR-NEXT: #loc118 = loc({{.*}})
+# CIR-NEXT: #loc119 = loc({{.*}})
+# CIR-NEXT: #loc120 = loc({{.*}})
+# CIR-NEXT: #loc121 = loc({{.*}})
+# CIR-NEXT: #loc122 = loc({{.*}})
+# CIR-NEXT: #loc123 = loc({{.*}})
+# CIR-NEXT: #loc124 = loc({{.*}})
+# CIR-NEXT: #loc125 = loc({{.*}})
+# CIR-NEXT: #loc126 = loc({{.*}})
+# CIR-NEXT: #loc127 = loc({{.*}})
+# CIR-NEXT: #loc128 = loc({{.*}})
+# CIR-NEXT: #loc129 = loc({{.*}})
+# CIR-NEXT: #loc130 = loc({{.*}})
+# CIR-NEXT: #loc131 = loc({{.*}})
+# CIR-NEXT: #loc132 = loc({{.*}})
+# CIR-NEXT: #loc133 = loc({{.*}})
+# CIR-NEXT: #loc134 = loc({{.*}})
+# CIR-NEXT: #loc135 = loc({{.*}})
+# CIR-NEXT: #loc136 = loc({{.*}})
+# CIR-NEXT: #loc137 = loc({{.*}})
+# CIR-NEXT: #loc138 = loc({{.*}})
+# CIR-NEXT: #loc139 = loc({{.*}})
+# CIR-NEXT: #loc140 = loc({{.*}})
+# CIR-NEXT: #loc141 = loc({{.*}})
+# CIR-NEXT: #loc142 = loc({{.*}})
+# CIR-NEXT: #loc143 = loc({{.*}})
+# CIR-NEXT: #loc144 = loc({{.*}})
+# CIR-NEXT: #loc145 = loc({{.*}})
+# CIR-NEXT: #loc146 = loc({{.*}})
+# CIR-NEXT: #loc147 = loc({{.*}})
+# CIR-NEXT: #loc148 = loc({{.*}})
+# CIR-NEXT: #loc149 = loc({{.*}})
+# CIR-NEXT: #loc150 = loc({{.*}})
+# CIR-NEXT: #loc151 = loc({{.*}})
+# CIR-NEXT: #loc152 = loc({{.*}})
+# CIR-NEXT: #loc153 = loc({{.*}})
+# CIR-NEXT: #loc154 = loc({{.*}})
+# CIR-NEXT: #loc155 = loc({{.*}})
+# CIR-NEXT: #loc156 = loc({{.*}})
+# CIR-NEXT: #loc157 = loc({{.*}})
+# CIR-NEXT: #loc158 = loc({{.*}})
+# CIR-NEXT: #loc159 = loc({{.*}})
+# CIR-NEXT: #loc160 = loc({{.*}})
+# CIR-NEXT: #loc161 = loc({{.*}})
+# CIR-NEXT: #loc162 = loc({{.*}})
+# CIR-NEXT: #loc163 = loc({{.*}})
+# CIR-NEXT: #loc164 = loc({{.*}})
+# CIR-NEXT: #loc165 = loc({{.*}})
+# CIR-NEXT: #loc166 = loc({{.*}})
+# CIR-NEXT: #loc167 = loc({{.*}})
+# CIR-NEXT: #loc168 = loc({{.*}})
+# CIR-NEXT: #loc169 = loc({{.*}})
+# CIR-NEXT: #loc170 = loc({{.*}})
+# CIR-NEXT: #loc171 = loc({{.*}})
+# CIR-NEXT: #loc172 = loc({{.*}})
+# CIR-NEXT: #loc173 = loc({{.*}})
+# CIR-NEXT: #loc174 = loc({{.*}})
+# CIR-NEXT: #loc175 = loc({{.*}})
+# CIR-NEXT: #loc176 = loc({{.*}})
+# CIR-NEXT: #loc177 = loc({{.*}})
+# CIR-NEXT: #loc178 = loc({{.*}})
+# CIR-NEXT: #loc179 = loc({{.*}})
+# CIR-NEXT: #loc180 = loc({{.*}})
+# CIR-NEXT: #loc181 = loc({{.*}})
+# CIR-NEXT: #loc182 = loc({{.*}})
+# CIR-NEXT: #loc183 = loc({{.*}})
+# CIR-NEXT: #loc184 = loc({{.*}})
+# CIR-NEXT: #loc185 = loc({{.*}})
+# CIR-NEXT: #loc186 = loc({{.*}})
+# CIR-NEXT: #loc187 = loc({{.*}})
+# CIR-NEXT: #loc188 = loc({{.*}})
+# CIR-NEXT: #loc189 = loc({{.*}})
+# CIR-NEXT: #loc193 = loc({{.*}})
+# CIR-NEXT: #loc194 = loc({{.*}})
+# CIR-NEXT: #loc195 = loc({{.*}})
+# CIR-NEXT: #loc196 = loc({{.*}})
+# CIR-NEXT: #loc197 = loc({{.*}})
+# CIR-NEXT: #loc198 = loc({{.*}})
+# CIR-NEXT: #loc199 = loc({{.*}})
+# CIR-NEXT: #loc200 = loc({{.*}})
+# CIR-NEXT: #loc201 = loc({{.*}})
+# CIR-NEXT: #loc202 = loc({{.*}})
+# CIR-NEXT: #loc206 = loc({{.*}})
+# CIR-NEXT: #loc207 = loc({{.*}})
+# CIR-NEXT: #loc208 = loc({{.*}})
+# CIR-NEXT: #loc209 = loc({{.*}})
+# CIR-NEXT: #loc210 = loc({{.*}})
+# CIR-NEXT: #loc211 = loc({{.*}})
+# CIR-NEXT: #loc212 = loc({{.*}})
+# CIR-NEXT: #loc215 = loc({{.*}})
+# CIR-NEXT: #loc216 = loc({{.*}})
+# CIR-NEXT: #loc217 = loc({{.*}})
+# CIR-NEXT: #loc218 = loc({{.*}})
+# CIR-NEXT: #loc219 = loc({{.*}})
+# CIR-NEXT: #loc220 = loc({{.*}})
+# CIR-NEXT: #loc221 = loc({{.*}})
+# CIR-NEXT: #loc222 = loc({{.*}})
+# CIR-NEXT: #loc223 = loc({{.*}})
+# CIR-NEXT: #loc224 = loc({{.*}})
+# CIR-NEXT: #loc225 = loc({{.*}})
+# CIR-NEXT: #loc226 = loc({{.*}})
+# CIR-NEXT: #loc227 = loc({{.*}})
+# CIR-NEXT: #loc228 = loc({{.*}})
+# CIR-NEXT: #loc229 = loc({{.*}})
+# CIR-NEXT: #loc230 = loc({{.*}})
+# CIR-NEXT: #loc231 = loc({{.*}})
+# CIR-NEXT: #loc232 = loc({{.*}})
+# CIR-NEXT: #loc233 = loc({{.*}})
+# CIR-NEXT: #loc234 = loc({{.*}})
+# CIR-NEXT: #loc236 = loc({{.*}})
+# CIR-NEXT: #loc237 = loc({{.*}})
+# CIR-NEXT: #loc238 = loc({{.*}})
+# CIR-NEXT: #loc239 = loc({{.*}})
+# CIR-NEXT: #loc240 = loc({{.*}})
+# CIR-NEXT: #loc241 = loc({{.*}})
+# CIR-NEXT: #loc242 = loc({{.*}})
+# CIR-NEXT: #loc243 = loc({{.*}})
+# CIR-NEXT: #loc244 = loc({{.*}})
+# CIR-NEXT: #loc245 = loc({{.*}})
+# CIR-NEXT: #loc246 = loc({{.*}})
+# CIR-NEXT: #loc247 = loc({{.*}})
+# CIR-NEXT: #loc249 = loc({{.*}})
+# CIR-NEXT: #loc250 = loc({{.*}})
+# CIR-NEXT: #loc251 = loc({{.*}})
+# CIR-NEXT: #loc252 = loc({{.*}})
+# CIR-NEXT: #loc253 = loc({{.*}})
+# CIR-NEXT: #loc255 = loc({{.*}})
+# CIR-NEXT: #loc256 = loc({{.*}})
+# CIR-NEXT: #loc259 = loc({{.*}})
+# CIR-NEXT: #loc260 = loc({{.*}})
+# CIR-NEXT: #loc263 = loc({{.*}})
+# CIR-NEXT: #loc264 = loc({{.*}})
+# CIR-NEXT: #loc266 = loc({{.*}})
+# CIR-NEXT: #loc267 = loc({{.*}})
+# CIR-NEXT: #loc268 = loc({{.*}})
+# CIR-NEXT: #loc269 = loc({{.*}})
+# CIR-NEXT: #loc270 = loc({{.*}})
+# CIR-NEXT: #loc273 = loc({{.*}})
+# CIR-NEXT: #loc274 = loc({{.*}})
+# CIR-NEXT: #loc275 = loc({{.*}})
+# CIR-NEXT: #loc276 = loc({{.*}})
+# CIR-NEXT: #loc277 = loc({{.*}})
+# CIR-NEXT: #loc278 = loc({{.*}})
+# CIR-NEXT: #loc279 = loc({{.*}})
+# CIR-NEXT: #loc280 = loc({{.*}})
+# CIR-NEXT: #loc281 = loc({{.*}})
+# CIR-NEXT: #loc282 = loc({{.*}})
+# CIR-NEXT: #loc283 = loc({{.*}})
+# CIR-NEXT: #loc284 = loc({{.*}})
+# CIR-NEXT: #loc285 = loc({{.*}})
+# CIR-NEXT: #loc286 = loc({{.*}})
+# CIR-NEXT: #loc287 = loc({{.*}})
+# CIR-NEXT: #loc288 = loc({{.*}})
+# CIR-NEXT: #loc289 = loc({{.*}})
+# CIR-NEXT: #loc290 = loc({{.*}})
+# CIR-NEXT: #loc292 = loc({{.*}})
+# CIR-NEXT: #loc293 = loc({{.*}})
+# CIR-NEXT: #loc294 = loc({{.*}})
+# CIR-NEXT: #loc296 = loc({{.*}})
+# CIR-NEXT: #loc297 = loc({{.*}})
+# CIR-NEXT: #loc299 = loc({{.*}})
+# CIR-NEXT: #loc300 = loc({{.*}})
+# CIR-NEXT: #loc301 = loc({{.*}})
+# CIR-NEXT: #loc302 = loc({{.*}})
+# CIR-NOT: {{.}}
+
+# CHECK-NOT: {{.}}
+# CHECK: #include <stdint.h>
+# COLD-NEXT: #include <stdbool.h>
+# CHECK-NEXT: #include <stddef.h>
+# CHECK-NEXT: #include <string.h>
+# CHECK-NEXT: struct circc_record_636c6173732e42726163654f776e6572;
+# CHECK-NEXT: struct circc_record_636c6173732e4f776e6572;
+# CHECK-NEXT: struct circc_record_7374727563742e506c61696e;
+# CHECK-NEXT: struct circc_record_636c6173732e42726163654f776e6572 {
+# CHECK-NEXT:   int32_t circc_field_0[3];
+# CHECK-NEXT: };
+# CHECK-NEXT: struct circc_record_636c6173732e4f776e6572 {
+# CHECK-NEXT:   int32_t circc_field_0;
+# CHECK-NEXT:   int32_t circc_field_1[5];
+# CHECK-NEXT:   int32_t circc_field_2;
+# CHECK-NEXT: };
+# CHECK-NEXT: struct circc_record_7374727563742e506c61696e {
+# CHECK-NEXT:   uint8_t circc_field_0;
+# CHECK-NEXT:   int32_t circc_field_1[5];
+# CHECK-NEXT:   uint16_t circc_field_2;
+# CHECK-NEXT: };
+# CHECK-NEXT: int32_t raf_seed_count = 0;
+# CHECK-NEXT: int32_t raf_read0 = 0;
+# CHECK-NEXT: int32_t raf_read2 = 0;
+# CHECK-NEXT: int32_t raf_read4 = 0;
+# CHECK-NEXT: void raf_observe_owner(struct circc_record_636c6173732e4f776e6572*, int32_t);
+# CHECK-NEXT: void raf_observe_plain(struct circc_record_7374727563742e506c61696e*, int32_t);
+# CHECK-NEXT: int32_t _ZNK5Owner4readEi(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2);
+# CHECK-NEXT: int32_t raf_seed(int32_t v1);
+# CHECK-NEXT: void _ZN5OwnerC2Ei(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2);
+# CHECK-NEXT: void _ZN5Owner6mutateEi(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2);
+# CHECK-NEXT: int32_t _Z14owner_read_ptrPK5Owneri(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2);
+# CHECK-NEXT: int32_t _Z14owner_read_refRK5Owneri(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2);
+# CHECK-NEXT: void _ZN10BraceOwnerC2Ei(struct circc_record_636c6173732e42726163654f776e6572* v1, int32_t v2);
+# CHECK-NEXT: int32_t _ZNK10BraceOwner4readEi(struct circc_record_636c6173732e42726163654f776e6572* v1, int32_t v2);
+# CHECK-NEXT: void _ZN5OwnerC2Ei(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v7 = v3;
+# CHECK-NEXT:   int32_t v8 = 41;
+# CHECK-NEXT:   uint64_t v9 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_0);
+# CHECK-NEXT:   uint64_t v10 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v11 = v10 + v9;
+# CHECK-NEXT:   int32_t* v12 = (int32_t*) v11;
+# CHECK-NEXT:   *v12 = v8;
+# CHECK-NEXT:   int32_t v13 = v5;
+# CHECK-NEXT:   int32_t v14 = 9;
+# CHECK-NEXT:   uint32_t v15 = (uint32_t) v13;
+# CHECK-NEXT:   uint32_t v16 = (uint32_t) v14;
+# CHECK-NEXT:   uint32_t v17 = v15 - v16;
+# CHECK-NEXT:   int32_t v18 = v17 <= 2147483647 ? (int32_t) v17 : -1 - (int32_t) ((uint32_t) (~v17));
+# CHECK-NEXT:   int64_t v19 = 0;
+# CHECK-NEXT:   uint64_t v20 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v21 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v22 = v21 + v20;
+# CHECK-NEXT:   int32_t* v23 = (int32_t*) v22;
+# CHECK-NEXT:   uint64_t v24 = (uint64_t) v23;
+# CHECK-NEXT:   uint64_t v25 = (uint64_t) v19;
+# CHECK-NEXT:   uint64_t v26 = 4;
+# CHECK-NEXT:   uint64_t v27 = v25 * v26;
+# CHECK-NEXT:   uint64_t v28 = v24 + v27;
+# CHECK-NEXT:   int32_t* v29 = (int32_t*) v28;
+# CHECK-NEXT:   *v29 = v18;
+# CHECK-NEXT:   int32_t v30 = v5;
+# CHECK-NEXT:   int32_t v31 = 3;
+# CHECK-NEXT:   uint32_t v32 = (uint32_t) v30;
+# CHECK-NEXT:   uint32_t v33 = (uint32_t) v31;
+# CHECK-NEXT:   uint32_t v34 = v32 - v33;
+# CHECK-NEXT:   int32_t v35 = v34 <= 2147483647 ? (int32_t) v34 : -1 - (int32_t) ((uint32_t) (~v34));
+# CHECK-NEXT:   int64_t v36 = 1;
+# CHECK-NEXT:   uint64_t v37 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v38 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v39 = v38 + v37;
+# CHECK-NEXT:   int32_t* v40 = (int32_t*) v39;
+# CHECK-NEXT:   uint64_t v41 = (uint64_t) v40;
+# CHECK-NEXT:   uint64_t v42 = (uint64_t) v36;
+# CHECK-NEXT:   uint64_t v43 = 4;
+# CHECK-NEXT:   uint64_t v44 = v42 * v43;
+# CHECK-NEXT:   uint64_t v45 = v41 + v44;
+# CHECK-NEXT:   int32_t* v46 = (int32_t*) v45;
+# CHECK-NEXT:   *v46 = v35;
+# CHECK-NEXT:   int32_t v47 = v5;
+# CHECK-NEXT:   int64_t v48 = 2;
+# CHECK-NEXT:   uint64_t v49 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v50 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v51 = v50 + v49;
+# CHECK-NEXT:   int32_t* v52 = (int32_t*) v51;
+# CHECK-NEXT:   uint64_t v53 = (uint64_t) v52;
+# CHECK-NEXT:   uint64_t v54 = (uint64_t) v48;
+# CHECK-NEXT:   uint64_t v55 = 4;
+# CHECK-NEXT:   uint64_t v56 = v54 * v55;
+# CHECK-NEXT:   uint64_t v57 = v53 + v56;
+# CHECK-NEXT:   int32_t* v58 = (int32_t*) v57;
+# CHECK-NEXT:   *v58 = v47;
+# CHECK-NEXT:   int32_t v59 = v5;
+# CHECK-NEXT:   int32_t v60 = 5;
+# CHECK-NEXT:   uint32_t v61 = (uint32_t) v59;
+# CHECK-NEXT:   uint32_t v62 = (uint32_t) v60;
+# CHECK-NEXT:   uint32_t v63 = v61 + v62;
+# CHECK-NEXT:   int32_t v64 = v63 <= 2147483647 ? (int32_t) v63 : -1 - (int32_t) ((uint32_t) (~v63));
+# CHECK-NEXT:   int64_t v65 = 3;
+# CHECK-NEXT:   uint64_t v66 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v67 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v68 = v67 + v66;
+# CHECK-NEXT:   int32_t* v69 = (int32_t*) v68;
+# CHECK-NEXT:   uint64_t v70 = (uint64_t) v69;
+# CHECK-NEXT:   uint64_t v71 = (uint64_t) v65;
+# CHECK-NEXT:   uint64_t v72 = 4;
+# CHECK-NEXT:   uint64_t v73 = v71 * v72;
+# CHECK-NEXT:   uint64_t v74 = v70 + v73;
+# CHECK-NEXT:   int32_t* v75 = (int32_t*) v74;
+# CHECK-NEXT:   *v75 = v64;
+# CHECK-NEXT:   int32_t v76 = v5;
+# CHECK-NEXT:   int32_t v77 = 13;
+# CHECK-NEXT:   uint32_t v78 = (uint32_t) v76;
+# CHECK-NEXT:   uint32_t v79 = (uint32_t) v77;
+# CHECK-NEXT:   uint32_t v80 = v78 + v79;
+# CHECK-NEXT:   int32_t v81 = v80 <= 2147483647 ? (int32_t) v80 : -1 - (int32_t) ((uint32_t) (~v80));
+# CHECK-NEXT:   int64_t v82 = 4;
+# CHECK-NEXT:   uint64_t v83 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v84 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v85 = v84 + v83;
+# CHECK-NEXT:   int32_t* v86 = (int32_t*) v85;
+# CHECK-NEXT:   uint64_t v87 = (uint64_t) v86;
+# CHECK-NEXT:   uint64_t v88 = (uint64_t) v82;
+# CHECK-NEXT:   uint64_t v89 = 4;
+# CHECK-NEXT:   uint64_t v90 = v88 * v89;
+# CHECK-NEXT:   uint64_t v91 = v87 + v90;
+# CHECK-NEXT:   int32_t* v92 = (int32_t*) v91;
+# CHECK-NEXT:   *v92 = v81;
+# CHECK-NEXT:   int32_t v93 = 13398;
+# CHECK-NEXT:   uint64_t v94 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_2);
+# CHECK-NEXT:   uint64_t v95 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v96 = v95 + v94;
+# CHECK-NEXT:   int32_t* v97 = (int32_t*) v96;
+# CHECK-NEXT:   *v97 = v93;
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: void _ZN5Owner6mutateEi(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v7 = v3;
+# CHECK-NEXT:   int32_t v8 = v5;
+# CHECK-NEXT:   int64_t v9 = 0;
+# CHECK-NEXT:   uint64_t v10 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v11 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v12 = v11 + v10;
+# CHECK-NEXT:   int32_t* v13 = (int32_t*) v12;
+# CHECK-NEXT:   uint64_t v14 = (uint64_t) v13;
+# CHECK-NEXT:   uint64_t v15 = (uint64_t) v9;
+# CHECK-NEXT:   uint64_t v16 = 4;
+# CHECK-NEXT:   uint64_t v17 = v15 * v16;
+# CHECK-NEXT:   uint64_t v18 = v14 + v17;
+# CHECK-NEXT:   int32_t* v19 = (int32_t*) v18;
+# CHECK-NEXT:   int32_t v20 = *v19;
+# CHECK-NEXT:   uint32_t v21 = (uint32_t) v20;
+# CHECK-NEXT:   uint32_t v22 = (uint32_t) v8;
+# CHECK-NEXT:   uint32_t v23 = v21 + v22;
+# CHECK-NEXT:   int32_t v24 = v23 <= 2147483647 ? (int32_t) v23 : -1 - (int32_t) ((uint32_t) (~v23));
+# CHECK-NEXT:   *v19 = v24;
+# CHECK-NEXT:   int32_t v25 = v5;
+# CHECK-NEXT:   int64_t v26 = 2;
+# CHECK-NEXT:   uint64_t v27 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v28 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v29 = v28 + v27;
+# CHECK-NEXT:   int32_t* v30 = (int32_t*) v29;
+# CHECK-NEXT:   uint64_t v31 = (uint64_t) v30;
+# CHECK-NEXT:   uint64_t v32 = (uint64_t) v26;
+# CHECK-NEXT:   uint64_t v33 = 4;
+# CHECK-NEXT:   uint64_t v34 = v32 * v33;
+# CHECK-NEXT:   uint64_t v35 = v31 + v34;
+# CHECK-NEXT:   int32_t* v36 = (int32_t*) v35;
+# CHECK-NEXT:   int32_t v37 = *v36;
+# CHECK-NEXT:   uint32_t v38 = (uint32_t) v37;
+# CHECK-NEXT:   uint32_t v39 = (uint32_t) v25;
+# CHECK-NEXT:   uint32_t v40 = v38 - v39;
+# CHECK-NEXT:   int32_t v41 = v40 <= 2147483647 ? (int32_t) v40 : -1 - (int32_t) ((uint32_t) (~v40));
+# CHECK-NEXT:   *v36 = v41;
+# CHECK-NEXT:   int32_t v42 = 2;
+# CHECK-NEXT:   int32_t v43 = v5;
+# CHECK-NEXT:   uint32_t v44 = (uint32_t) v42;
+# CHECK-NEXT:   uint32_t v45 = (uint32_t) v43;
+# CHECK-NEXT:   uint32_t v46 = v44 * v45;
+# CHECK-NEXT:   int32_t v47 = v46 <= 2147483647 ? (int32_t) v46 : -1 - (int32_t) ((uint32_t) (~v46));
+# CHECK-NEXT:   int64_t v48 = 4;
+# CHECK-NEXT:   uint64_t v49 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v50 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v51 = v50 + v49;
+# CHECK-NEXT:   int32_t* v52 = (int32_t*) v51;
+# CHECK-NEXT:   uint64_t v53 = (uint64_t) v52;
+# CHECK-NEXT:   uint64_t v54 = (uint64_t) v48;
+# CHECK-NEXT:   uint64_t v55 = 4;
+# CHECK-NEXT:   uint64_t v56 = v54 * v55;
+# CHECK-NEXT:   uint64_t v57 = v53 + v56;
+# CHECK-NEXT:   int32_t* v58 = (int32_t*) v57;
+# CHECK-NEXT:   int32_t v59 = *v58;
+# CHECK-NEXT:   uint32_t v60 = (uint32_t) v59;
+# CHECK-NEXT:   uint32_t v61 = (uint32_t) v47;
+# CHECK-NEXT:   uint32_t v62 = v60 + v61;
+# CHECK-NEXT:   int32_t v63 = v62 <= 2147483647 ? (int32_t) v62 : -1 - (int32_t) ((uint32_t) (~v62));
+# CHECK-NEXT:   *v58 = v63;
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _ZNK5Owner4readEi(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8 = &v7;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v9 = v3;
+# CHECK-NEXT:   int32_t v10 = v5;
+# CHECK-NEXT:   uint64_t v11 = (uint64_t) v10;
+# CHECK-NEXT:   int64_t v12 = v11 <= 9223372036854775807 ? (int64_t) v11 : -1 - (int64_t) ((uint64_t) (~v11));
+# CHECK-NEXT:   uint64_t v13 = offsetof(struct circc_record_636c6173732e4f776e6572, circc_field_1);
+# CHECK-NEXT:   uint64_t v14 = (uint64_t) v9;
+# CHECK-NEXT:   uint64_t v15 = v14 + v13;
+# CHECK-NEXT:   int32_t* v16 = (int32_t*) v15;
+# CHECK-NEXT:   uint64_t v17 = (uint64_t) v16;
+# CHECK-NEXT:   uint64_t v18 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v19 = 4;
+# CHECK-NEXT:   uint64_t v20 = v18 * v19;
+# CHECK-NEXT:   uint64_t v21 = v17 + v20;
+# CHECK-NEXT:   int32_t* v22 = (int32_t*) v21;
+# CHECK-NEXT:   int32_t v23 = *v22;
+# CHECK-NEXT:   v7 = v23;
+# CHECK-NEXT:   int32_t v24 = v7;
+# CHECK-NEXT:   return v24;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _Z14owner_read_ptrPK5Owneri(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8 = &v7;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v9 = v3;
+# CHECK-NEXT:   int32_t v10 = v5;
+# CHECK-NEXT:   int32_t v11 = _ZNK5Owner4readEi(v9, v10);
+# CHECK-NEXT:   v7 = v11;
+# CHECK-NEXT:   int32_t v12 = v7;
+# CHECK-NEXT:   return v12;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _Z14owner_read_refRK5Owneri(struct circc_record_636c6173732e4f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   int32_t v3;
+# CHECK-NEXT:   int32_t* v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   v3 = v2;
+# CHECK-NEXT:   int32_t v7 = v3;
+# CHECK-NEXT:   int32_t v8 = _ZNK5Owner4readEi(v1, v7);
+# CHECK-NEXT:   v5 = v8;
+# CHECK-NEXT:   int32_t v9 = v5;
+# CHECK-NEXT:   return v9;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t raf_seed(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3 = &v2;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5 = &v4;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   int32_t* v6 = &raf_seed_count;
+# CHECK-NEXT:   int32_t v7 = raf_seed_count;
+# CHECK-NEXT:   uint32_t v8 = (uint32_t) v7;
+# CHECK-NEXT:   uint32_t v9 = 1;
+# CHECK-NEXT:   uint32_t v10 = v8 + v9;
+# CHECK-NEXT:   int32_t v11 = v10 <= 2147483647 ? (int32_t) v10 : -1 - (int32_t) ((uint32_t) (~v10));
+# CHECK-NEXT:   raf_seed_count = v11;
+# CHECK-NEXT:   int32_t v12 = v2;
+# CHECK-NEXT:   v4 = v12;
+# CHECK-NEXT:   int32_t v13 = v4;
+# CHECK-NEXT:   return v13;
+# CHECK-NEXT: }
+# CHECK-NEXT: void raf_frontend_run(int32_t v1, int32_t v2) {
+# CHECK-NEXT:   int32_t v3;
+# CHECK-NEXT:   int32_t* v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572 v7;
+# CHECK-NEXT:   struct circc_record_636c6173732e4f776e6572* v8 = &v7;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e v9;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v10 = &v9;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e v11;
+# CHECK-NEXT:   struct circc_record_7374727563742e506c61696e* v12 = &v11;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   int32_t v13 = 0;
+# CHECK-NEXT:   int32_t* v14 = &raf_seed_count;
+# CHECK-NEXT:   raf_seed_count = v13;
+# CHECK-NEXT:   int32_t v15 = v3;
+# CHECK-NEXT:   int32_t v16 = raf_seed(v15);
+# CHECK-NEXT:   _ZN5OwnerC2Ei(v8, v16);
+# CHECK-NEXT:   int32_t v17 = 0;
+# CHECK-NEXT:   raf_observe_owner(v8, v17);
+# CHECK-NEXT:   int32_t v18 = v5;
+# CHECK-NEXT:   _ZN5Owner6mutateEi(v8, v18);
+# CHECK-NEXT:   int32_t v19 = 1;
+# CHECK-NEXT:   raf_observe_owner(v8, v19);
+# CHECK-NEXT:   int32_t v20 = 0;
+# CHECK-NEXT:   int32_t v21 = _Z14owner_read_ptrPK5Owneri(v8, v20);
+# CHECK-NEXT:   int32_t* v22 = &raf_read0;
+# CHECK-NEXT:   raf_read0 = v21;
+# CHECK-NEXT:   int32_t v23 = 2;
+# CHECK-NEXT:   int32_t v24 = _Z14owner_read_refRK5Owneri(v8, v23);
+# CHECK-NEXT:   int32_t* v25 = &raf_read2;
+# CHECK-NEXT:   raf_read2 = v24;
+# CHECK-NEXT:   int32_t v26 = 4;
+# CHECK-NEXT:   int32_t v27 = _ZNK5Owner4readEi(v8, v26);
+# CHECK-NEXT:   int32_t* v28 = &raf_read4;
+# CHECK-NEXT:   raf_read4 = v27;
+# CHECK-NEXT:   uint8_t v29 = 61;
+# CHECK-NEXT:   uint64_t v30 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_0);
+# CHECK-NEXT:   uint64_t v31 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v32 = v31 + v30;
+# CHECK-NEXT:   uint8_t* v33 = (uint8_t*) v32;
+# CHECK-NEXT:   *v33 = v29;
+# CHECK-NEXT:   int32_t v34 = -19;
+# CHECK-NEXT:   int64_t v35 = 0;
+# CHECK-NEXT:   uint64_t v36 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v37 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v38 = v37 + v36;
+# CHECK-NEXT:   int32_t* v39 = (int32_t*) v38;
+# CHECK-NEXT:   uint64_t v40 = (uint64_t) v39;
+# CHECK-NEXT:   uint64_t v41 = (uint64_t) v35;
+# CHECK-NEXT:   uint64_t v42 = 4;
+# CHECK-NEXT:   uint64_t v43 = v41 * v42;
+# CHECK-NEXT:   uint64_t v44 = v40 + v43;
+# CHECK-NEXT:   int32_t* v45 = (int32_t*) v44;
+# CHECK-NEXT:   *v45 = v34;
+# CHECK-NEXT:   int32_t v46 = 23;
+# CHECK-NEXT:   int64_t v47 = 1;
+# CHECK-NEXT:   uint64_t v48 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v49 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v50 = v49 + v48;
+# CHECK-NEXT:   int32_t* v51 = (int32_t*) v50;
+# CHECK-NEXT:   uint64_t v52 = (uint64_t) v51;
+# CHECK-NEXT:   uint64_t v53 = (uint64_t) v47;
+# CHECK-NEXT:   uint64_t v54 = 4;
+# CHECK-NEXT:   uint64_t v55 = v53 * v54;
+# CHECK-NEXT:   uint64_t v56 = v52 + v55;
+# CHECK-NEXT:   int32_t* v57 = (int32_t*) v56;
+# CHECK-NEXT:   *v57 = v46;
+# CHECK-NEXT:   int32_t v58 = -31;
+# CHECK-NEXT:   int64_t v59 = 2;
+# CHECK-NEXT:   uint64_t v60 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v61 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v62 = v61 + v60;
+# CHECK-NEXT:   int32_t* v63 = (int32_t*) v62;
+# CHECK-NEXT:   uint64_t v64 = (uint64_t) v63;
+# CHECK-NEXT:   uint64_t v65 = (uint64_t) v59;
+# CHECK-NEXT:   uint64_t v66 = 4;
+# CHECK-NEXT:   uint64_t v67 = v65 * v66;
+# CHECK-NEXT:   uint64_t v68 = v64 + v67;
+# CHECK-NEXT:   int32_t* v69 = (int32_t*) v68;
+# CHECK-NEXT:   *v69 = v58;
+# CHECK-NEXT:   int32_t v70 = 47;
+# CHECK-NEXT:   int64_t v71 = 3;
+# CHECK-NEXT:   uint64_t v72 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v73 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v74 = v73 + v72;
+# CHECK-NEXT:   int32_t* v75 = (int32_t*) v74;
+# CHECK-NEXT:   uint64_t v76 = (uint64_t) v75;
+# CHECK-NEXT:   uint64_t v77 = (uint64_t) v71;
+# CHECK-NEXT:   uint64_t v78 = 4;
+# CHECK-NEXT:   uint64_t v79 = v77 * v78;
+# CHECK-NEXT:   uint64_t v80 = v76 + v79;
+# CHECK-NEXT:   int32_t* v81 = (int32_t*) v80;
+# CHECK-NEXT:   *v81 = v70;
+# CHECK-NEXT:   int32_t v82 = -59;
+# CHECK-NEXT:   int64_t v83 = 4;
+# CHECK-NEXT:   uint64_t v84 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v85 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v86 = v85 + v84;
+# CHECK-NEXT:   int32_t* v87 = (int32_t*) v86;
+# CHECK-NEXT:   uint64_t v88 = (uint64_t) v87;
+# CHECK-NEXT:   uint64_t v89 = (uint64_t) v83;
+# CHECK-NEXT:   uint64_t v90 = 4;
+# CHECK-NEXT:   uint64_t v91 = v89 * v90;
+# CHECK-NEXT:   uint64_t v92 = v88 + v91;
+# CHECK-NEXT:   int32_t* v93 = (int32_t*) v92;
+# CHECK-NEXT:   *v93 = v82;
+# CHECK-NEXT:   uint16_t v94 = 48879;
+# CHECK-NEXT:   uint64_t v95 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_2);
+# CHECK-NEXT:   uint64_t v96 = (uint64_t) v10;
+# CHECK-NEXT:   uint64_t v97 = v96 + v95;
+# CHECK-NEXT:   uint16_t* v98 = (uint16_t*) v97;
+# CHECK-NEXT:   *v98 = v94;
+# CHECK-NEXT:   uint64_t v99 = sizeof(struct circc_record_7374727563742e506c61696e);
+# CHECK-NEXT:   memmove(v12, v10, v99);
+# CHECK-NEXT:   int32_t v100 = 2;
+# CHECK-NEXT:   raf_observe_plain(v10, v100);
+# CHECK-NEXT:   int32_t v101 = 3;
+# CHECK-NEXT:   raf_observe_plain(v12, v101);
+# CHECK-NEXT:   int32_t v102 = v3;
+# CHECK-NEXT:   int32_t v103 = 99;
+# CHECK-NEXT:   uint32_t v104 = (uint32_t) v102;
+# CHECK-NEXT:   uint32_t v105 = (uint32_t) v103;
+# CHECK-NEXT:   uint32_t v106 = v104 + v105;
+# CHECK-NEXT:   int32_t v107 = v106 <= 2147483647 ? (int32_t) v106 : -1 - (int32_t) ((uint32_t) (~v106));
+# CHECK-NEXT:   int64_t v108 = 0;
+# CHECK-NEXT:   uint64_t v109 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_1);
+# CHECK-NEXT:   uint64_t v110 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v111 = v110 + v109;
+# CHECK-NEXT:   int32_t* v112 = (int32_t*) v111;
+# CHECK-NEXT:   uint64_t v113 = (uint64_t) v112;
+# CHECK-NEXT:   uint64_t v114 = (uint64_t) v108;
+# CHECK-NEXT:   uint64_t v115 = 4;
+# CHECK-NEXT:   uint64_t v116 = v114 * v115;
+# CHECK-NEXT:   uint64_t v117 = v113 + v116;
+# CHECK-NEXT:   int32_t* v118 = (int32_t*) v117;
+# CHECK-NEXT:   *v118 = v107;
+# CHECK-NEXT:   uint8_t v119 = 77;
+# CHECK-NEXT:   uint64_t v120 = offsetof(struct circc_record_7374727563742e506c61696e, circc_field_0);
+# CHECK-NEXT:   uint64_t v121 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v122 = v121 + v120;
+# CHECK-NEXT:   uint8_t* v123 = (uint8_t*) v122;
+# CHECK-NEXT:   *v123 = v119;
+# CHECK-NEXT:   int32_t v124 = 4;
+# CHECK-NEXT:   raf_observe_plain(v10, v124);
+# CHECK-NEXT:   int32_t v125 = 5;
+# CHECK-NEXT:   raf_observe_plain(v12, v125);
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: void _ZN10BraceOwnerC2Ei(struct circc_record_636c6173732e42726163654f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572* v7 = v3;
+# CHECK-NEXT:   uint64_t v8 = offsetof(struct circc_record_636c6173732e42726163654f776e6572, circc_field_0);
+# CHECK-NEXT:   uint64_t v9 = (uint64_t) v7;
+# CHECK-NEXT:   uint64_t v10 = v9 + v8;
+# CHECK-NEXT:   int32_t* v11 = (int32_t*) v10;
+# CHECK-NEXT:   int32_t v12 = v5;
+# CHECK-NEXT:   *v11 = v12;
+# CHECK-NEXT:   int64_t v13 = 1;
+# CHECK-NEXT:   uint64_t v14 = (uint64_t) v11;
+# CHECK-NEXT:   uint64_t v15 = (uint64_t) v13;
+# CHECK-NEXT:   uint64_t v16 = 4;
+# CHECK-NEXT:   uint64_t v17 = v15 * v16;
+# CHECK-NEXT:   uint64_t v18 = v14 + v17;
+# CHECK-NEXT:   int32_t* v19 = (int32_t*) v18;
+# CHECK-NEXT:   int32_t v20 = -2;
+# CHECK-NEXT:   *v19 = v20;
+# CHECK-NEXT:   int64_t v21 = 2;
+# CHECK-NEXT:   uint64_t v22 = (uint64_t) v11;
+# CHECK-NEXT:   uint64_t v23 = (uint64_t) v21;
+# CHECK-NEXT:   uint64_t v24 = 4;
+# CHECK-NEXT:   uint64_t v25 = v23 * v24;
+# CHECK-NEXT:   uint64_t v26 = v22 + v25;
+# CHECK-NEXT:   int32_t* v27 = (int32_t*) v26;
+# CHECK-NEXT:   int32_t v28 = 7;
+# CHECK-NEXT:   *v27 = v28;
+# CHECK-NEXT:   return;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t _ZNK10BraceOwner4readEi(struct circc_record_636c6173732e42726163654f776e6572* v1, int32_t v2) {
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572* v3;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572** v4 = &v3;
+# CHECK-NEXT:   int32_t v5;
+# CHECK-NEXT:   int32_t* v6 = &v5;
+# CHECK-NEXT:   int32_t v7;
+# CHECK-NEXT:   int32_t* v8 = &v7;
+# CHECK-NEXT:   v3 = v1;
+# CHECK-NEXT:   v5 = v2;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572* v9 = v3;
+# CHECK-NEXT:   int32_t v10 = v5;
+# CHECK-NEXT:   uint64_t v11 = (uint64_t) v10;
+# CHECK-NEXT:   int64_t v12 = v11 <= 9223372036854775807 ? (int64_t) v11 : -1 - (int64_t) ((uint64_t) (~v11));
+# CHECK-NEXT:   uint64_t v13 = offsetof(struct circc_record_636c6173732e42726163654f776e6572, circc_field_0);
+# CHECK-NEXT:   uint64_t v14 = (uint64_t) v9;
+# CHECK-NEXT:   uint64_t v15 = v14 + v13;
+# CHECK-NEXT:   int32_t* v16 = (int32_t*) v15;
+# CHECK-NEXT:   uint64_t v17 = (uint64_t) v16;
+# CHECK-NEXT:   uint64_t v18 = (uint64_t) v12;
+# CHECK-NEXT:   uint64_t v19 = 4;
+# CHECK-NEXT:   uint64_t v20 = v18 * v19;
+# CHECK-NEXT:   uint64_t v21 = v17 + v20;
+# CHECK-NEXT:   int32_t* v22 = (int32_t*) v21;
+# CHECK-NEXT:   int32_t v23 = *v22;
+# CHECK-NEXT:   v7 = v23;
+# CHECK-NEXT:   int32_t v24 = v7;
+# CHECK-NEXT:   return v24;
+# CHECK-NEXT: }
+# CHECK-NEXT: int32_t raf_brace_probe(int32_t v1) {
+# CHECK-NEXT:   int32_t v2;
+# CHECK-NEXT:   int32_t* v3 = &v2;
+# CHECK-NEXT:   int32_t v4;
+# CHECK-NEXT:   int32_t* v5 = &v4;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572 v6;
+# CHECK-NEXT:   struct circc_record_636c6173732e42726163654f776e6572* v7 = &v6;
+# CHECK-NEXT:   v2 = v1;
+# CHECK-NEXT:   int32_t v8 = v2;
+# CHECK-NEXT:   _ZN10BraceOwnerC2Ei(v7, v8);
+# CHECK-NEXT:   int32_t v9 = 0;
+# CHECK-NEXT:   int32_t v10 = _ZNK10BraceOwner4readEi(v7, v9);
+# CHECK-NEXT:   int32_t v11 = 1;
+# CHECK-NEXT:   int32_t v12 = _ZNK10BraceOwner4readEi(v7, v11);
+# CHECK-NEXT:   uint32_t v13 = (uint32_t) v10;
+# CHECK-NEXT:   uint32_t v14 = (uint32_t) v12;
+# CHECK-NEXT:   uint32_t v15 = v13 + v14;
+# CHECK-NEXT:   int32_t v16 = v15 <= 2147483647 ? (int32_t) v15 : -1 - (int32_t) ((uint32_t) (~v15));
+# CHECK-NEXT:   int32_t v17 = 2;
+# CHECK-NEXT:   int32_t v18 = _ZNK10BraceOwner4readEi(v7, v17);
+# CHECK-NEXT:   uint32_t v19 = (uint32_t) v16;
+# CHECK-NEXT:   uint32_t v20 = (uint32_t) v18;
+# CHECK-NEXT:   uint32_t v21 = v19 + v20;
+# CHECK-NEXT:   int32_t v22 = v21 <= 2147483647 ? (int32_t) v21 : -1 - (int32_t) ((uint32_t) (~v21));
+# CHECK-NEXT:   v4 = v22;
+# CHECK-NEXT:   int32_t v23 = v4;
+# CHECK-NEXT:   return v23;
+# CHECK-NEXT: }
+# CHECK-NOT: {{.}}

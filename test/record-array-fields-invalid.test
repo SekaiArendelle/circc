@@ -1,0 +1,1049 @@
+# Reject excluded record-array storage, origins, uses, ABI and layout shapes.
+# Each case was separately parsed/verified by the native-only evidence helper.
+# Native rejections below cover native guards; they are not project validation.
+# Each translator invocation was observed to exit exactly 1 with empty stdout.
+# Large types are translation-only: no compilation, allocation, linking or run.
+# EMPTY-NOT: {{.}}
+
+# CASE POINTERS-DECL — Reject POINTERS storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.ptr<!i> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.POINTERS-DECL.stdout 2> %t.POINTERS-DECL.stderr
+# RUN: FileCheck %s --check-prefix=POINTERS-DECL --input-file=%t.POINTERS-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTERS-DECL.stdout
+# POINTERS-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.ptr<!cir.int<s, 32>> x 3>'{{$}}
+
+# CASE POINTERS-UNUSED — Reject POINTERS storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.ptr<!i> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.POINTERS-UNUSED.stdout 2> %t.POINTERS-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=POINTERS-UNUSED --input-file=%t.POINTERS-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTERS-UNUSED.stdout
+# POINTERS-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE POINTERS-DEAD — Reject POINTERS storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.ptr<!i> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.POINTERS-DEAD.stdout 2> %t.POINTERS-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=POINTERS-DEAD --input-file=%t.POINTERS-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.POINTERS-DEAD.stdout
+# POINTERS-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE RECORDS-DECL — Reject RECORDS storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.struct<"Element" {!i}> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.RECORDS-DECL.stdout 2> %t.RECORDS-DECL.stderr
+# RUN: FileCheck %s --check-prefix=RECORDS-DECL --input-file=%t.RECORDS-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORDS-DECL.stdout
+# RECORDS-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.struct<"Element" {!cir.int<s, 32>}> x 3>'{{$}}
+
+# CASE RECORDS-UNUSED — Reject RECORDS storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.struct<"Element" {!i}> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.RECORDS-UNUSED.stdout 2> %t.RECORDS-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=RECORDS-UNUSED --input-file=%t.RECORDS-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORDS-UNUSED.stdout
+# RECORDS-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE RECORDS-DEAD — Reject RECORDS storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.struct<"Element" {!i}> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.RECORDS-DEAD.stdout 2> %t.RECORDS-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=RECORDS-DEAD --input-file=%t.RECORDS-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORDS-DEAD.stdout
+# RECORDS-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE MULTIDIM-DECL — Reject MULTIDIM storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.array<!i x 3> x 5>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.MULTIDIM-DECL.stdout 2> %t.MULTIDIM-DECL.stderr
+# RUN: FileCheck %s --check-prefix=MULTIDIM-DECL --input-file=%t.MULTIDIM-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MULTIDIM-DECL.stdout
+# MULTIDIM-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.array<!cir.int<s, 32> x 3> x 5>'{{$}}
+
+# CASE MULTIDIM-UNUSED — Reject MULTIDIM storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.array<!i x 3> x 5>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.MULTIDIM-UNUSED.stdout 2> %t.MULTIDIM-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=MULTIDIM-UNUSED --input-file=%t.MULTIDIM-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MULTIDIM-UNUSED.stdout
+# MULTIDIM-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE MULTIDIM-DEAD — Reject MULTIDIM storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.array<!i x 3> x 5>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.MULTIDIM-DEAD.stdout 2> %t.MULTIDIM-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=MULTIDIM-DEAD --input-file=%t.MULTIDIM-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MULTIDIM-DEAD.stdout
+# MULTIDIM-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE UNION-ELEMENT-DECL — Reject UNION-ELEMENT storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.union<"Element" {!i}> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.UNION-ELEMENT-DECL.stdout 2> %t.UNION-ELEMENT-DECL.stderr
+# RUN: FileCheck %s --check-prefix=UNION-ELEMENT-DECL --input-file=%t.UNION-ELEMENT-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-ELEMENT-DECL.stdout
+# UNION-ELEMENT-DECL: error: union records are not yet supported{{$}}
+
+# CASE UNION-ELEMENT-UNUSED — Reject UNION-ELEMENT storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.union<"Element" {!i}> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.UNION-ELEMENT-UNUSED.stdout 2> %t.UNION-ELEMENT-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=UNION-ELEMENT-UNUSED --input-file=%t.UNION-ELEMENT-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-ELEMENT-UNUSED.stdout
+# UNION-ELEMENT-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE UNION-ELEMENT-DEAD — Reject UNION-ELEMENT storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.union<"Element" {!i}> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.UNION-ELEMENT-DEAD.stdout 2> %t.UNION-ELEMENT-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=UNION-ELEMENT-DEAD --input-file=%t.UNION-ELEMENT-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-ELEMENT-DEAD.stdout
+# UNION-ELEMENT-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE BITINT-DECL — Reject BITINT storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 32, bitint> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.BITINT-DECL.stdout 2> %t.BITINT-DECL.stderr
+# RUN: FileCheck %s --check-prefix=BITINT-DECL --input-file=%t.BITINT-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT-DECL.stdout
+# BITINT-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<s, 32, bitint> x 3>'{{$}}
+
+# CASE BITINT-UNUSED — Reject BITINT storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 32, bitint> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.BITINT-UNUSED.stdout 2> %t.BITINT-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=BITINT-UNUSED --input-file=%t.BITINT-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT-UNUSED.stdout
+# BITINT-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE BITINT-DEAD — Reject BITINT storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 32, bitint> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.BITINT-DEAD.stdout 2> %t.BITINT-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=BITINT-DEAD --input-file=%t.BITINT-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT-DEAD.stdout
+# BITINT-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE I128-DECL — Reject I128 storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 128> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.I128-DECL.stdout 2> %t.I128-DECL.stderr
+# RUN: FileCheck %s --check-prefix=I128-DECL --input-file=%t.I128-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.I128-DECL.stdout
+# I128-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<s, 128> x 3>'{{$}}
+
+# CASE I128-UNUSED — Reject I128 storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 128> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.I128-UNUSED.stdout 2> %t.I128-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=I128-UNUSED --input-file=%t.I128-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.I128-UNUSED.stdout
+# I128-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE I128-DEAD — Reject I128 storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.int<s, 128> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.I128-DEAD.stdout 2> %t.I128-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=I128-DEAD --input-file=%t.I128-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.I128-DEAD.stdout
+# I128-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE F16-DECL — Reject F16 storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.f16 x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.F16-DECL.stdout 2> %t.F16-DECL.stderr
+# RUN: FileCheck %s --check-prefix=F16-DECL --input-file=%t.F16-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F16-DECL.stdout
+# F16-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.f16 x 3>'{{$}}
+
+# CASE F16-UNUSED — Reject F16 storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.f16 x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.F16-UNUSED.stdout 2> %t.F16-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=F16-UNUSED --input-file=%t.F16-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F16-UNUSED.stdout
+# F16-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE F16-DEAD — Reject F16 storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.f16 x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.F16-DEAD.stdout 2> %t.F16-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=F16-DEAD --input-file=%t.F16-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.F16-DEAD.stdout
+# F16-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE COMPLEX-DECL — Reject COMPLEX storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.complex<!cir.float> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.COMPLEX-DECL.stdout 2> %t.COMPLEX-DECL.stderr
+# RUN: FileCheck %s --check-prefix=COMPLEX-DECL --input-file=%t.COMPLEX-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COMPLEX-DECL.stdout
+# COMPLEX-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.complex<!cir.float> x 3>'{{$}}
+
+# CASE COMPLEX-UNUSED — Reject COMPLEX storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.complex<!cir.float> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.COMPLEX-UNUSED.stdout 2> %t.COMPLEX-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=COMPLEX-UNUSED --input-file=%t.COMPLEX-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COMPLEX-UNUSED.stdout
+# COMPLEX-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE COMPLEX-DEAD — Reject COMPLEX storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.complex<!cir.float> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.COMPLEX-DEAD.stdout 2> %t.COMPLEX-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=COMPLEX-DEAD --input-file=%t.COMPLEX-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COMPLEX-DEAD.stdout
+# COMPLEX-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE VECTOR-DECL — Reject VECTOR storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.vector<2 x !i> x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.VECTOR-DECL.stdout 2> %t.VECTOR-DECL.stderr
+# RUN: FileCheck %s --check-prefix=VECTOR-DECL --input-file=%t.VECTOR-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.VECTOR-DECL.stdout
+# VECTOR-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.vector<2 x !cir.int<s, 32>> x 3>'{{$}}
+
+# CASE VECTOR-UNUSED — Reject VECTOR storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.vector<2 x !i> x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.VECTOR-UNUSED.stdout 2> %t.VECTOR-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=VECTOR-UNUSED --input-file=%t.VECTOR-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.VECTOR-UNUSED.stdout
+# VECTOR-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE VECTOR-DEAD — Reject VECTOR storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.array<!cir.vector<2 x !i> x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.VECTOR-DEAD.stdout 2> %t.VECTOR-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=VECTOR-DEAD --input-file=%t.VECTOR-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.VECTOR-DEAD.stdout
+# VECTOR-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE ARRAY-POINTER-FIELD-DECL — Reject ARRAY-POINTER-FIELD storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.ptr<!cir.array<!i x 3>>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.ARRAY-POINTER-FIELD-DECL.stdout 2> %t.ARRAY-POINTER-FIELD-DECL.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-POINTER-FIELD-DECL --input-file=%t.ARRAY-POINTER-FIELD-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-POINTER-FIELD-DECL.stdout
+# ARRAY-POINTER-FIELD-DECL: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.ptr<!cir.array<!cir.int<s, 32> x 3>>'{{$}}
+
+# CASE ARRAY-POINTER-FIELD-UNUSED — Reject ARRAY-POINTER-FIELD storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.ptr<!cir.array<!i x 3>>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.ARRAY-POINTER-FIELD-UNUSED.stdout 2> %t.ARRAY-POINTER-FIELD-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-POINTER-FIELD-UNUSED --input-file=%t.ARRAY-POINTER-FIELD-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-POINTER-FIELD-UNUSED.stdout
+# ARRAY-POINTER-FIELD-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE ARRAY-POINTER-FIELD-DEAD — Reject ARRAY-POINTER-FIELD storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.ptr<!cir.array<!i x 3>>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.ARRAY-POINTER-FIELD-DEAD.stdout 2> %t.ARRAY-POINTER-FIELD-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-POINTER-FIELD-DEAD --input-file=%t.ARRAY-POINTER-FIELD-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-POINTER-FIELD-DEAD.stdout
+# ARRAY-POINTER-FIELD-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE NESTED-DECL — Reject NESTED storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.struct<"Inner" {!cir.array<!i x 3>}>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.NESTED-DECL.stdout 2> %t.NESTED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=NESTED-DECL --input-file=%t.NESTED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED-DECL.stdout
+# NESTED-DECL: error: nested record fields by value are not yet supported; field index 0{{$}}
+
+# CASE NESTED-UNUSED — Reject NESTED storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.struct<"Inner" {!cir.array<!i x 3>}>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.NESTED-UNUSED.stdout 2> %t.NESTED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=NESTED-UNUSED --input-file=%t.NESTED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED-UNUSED.stdout
+# NESTED-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE NESTED-DEAD — Reject NESTED storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {!cir.struct<"Inner" {!cir.array<!i x 3>}>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.NESTED-DEAD.stdout 2> %t.NESTED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=NESTED-DEAD --input-file=%t.NESTED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED-DEAD.stdout
+# NESTED-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE PACKED-DECL — Reject PACKED storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" packed {!cir.array<!i x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.PACKED-DECL.stdout 2> %t.PACKED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=PACKED-DECL --input-file=%t.PACKED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PACKED-DECL.stdout
+# PACKED-DECL: error: packed and explicitly padded records are not yet supported{{$}}
+
+# CASE PACKED-UNUSED — Reject PACKED storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" packed {!cir.array<!i x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.PACKED-UNUSED.stdout 2> %t.PACKED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=PACKED-UNUSED --input-file=%t.PACKED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PACKED-UNUSED.stdout
+# PACKED-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE PACKED-DEAD — Reject PACKED storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" packed {!cir.array<!i x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.PACKED-DEAD.stdout 2> %t.PACKED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=PACKED-DEAD --input-file=%t.PACKED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PACKED-DEAD.stdout
+# PACKED-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE PADDED-DECL — Reject PADDED storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" padded {!cir.array<!i x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.PADDED-DECL.stdout 2> %t.PADDED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=PADDED-DECL --input-file=%t.PADDED-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PADDED-DECL.stdout
+# PADDED-DECL: error: packed and explicitly padded records are not yet supported{{$}}
+
+# CASE PADDED-UNUSED — Reject PADDED storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" padded {!cir.array<!i x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.PADDED-UNUSED.stdout 2> %t.PADDED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=PADDED-UNUSED --input-file=%t.PADDED-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PADDED-UNUSED.stdout
+# PADDED-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE PADDED-DEAD — Reject PADDED storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" padded {!cir.array<!i x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.PADDED-DEAD.stdout 2> %t.PADDED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=PADDED-DEAD --input-file=%t.PADDED-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PADDED-DEAD.stdout
+# PADDED-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE UNION-DECL — Reject UNION storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.union<"Bad" {!cir.array<!i x 3>}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.UNION-DECL.stdout 2> %t.UNION-DECL.stderr
+# RUN: FileCheck %s --check-prefix=UNION-DECL --input-file=%t.UNION-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-DECL.stdout
+# UNION-DECL: error: union records are not yet supported{{$}}
+
+# CASE UNION-UNUSED — Reject UNION storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.union<"Bad" {!cir.array<!i x 3>}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.UNION-UNUSED.stdout 2> %t.UNION-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=UNION-UNUSED --input-file=%t.UNION-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-UNUSED.stdout
+# UNION-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE UNION-DEAD — Reject UNION storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.union<"Bad" {!cir.array<!i x 3>}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.UNION-DEAD.stdout 2> %t.UNION-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=UNION-DEAD --input-file=%t.UNION-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNION-DEAD.stdout
+# UNION-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE EMPTY-DECL — Reject EMPTY storage through decl context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {}> module { cir.func private @unused(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.EMPTY-DECL.stdout 2> %t.EMPTY-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY-DECL --input-file=%t.EMPTY-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EMPTY-DECL.stdout
+# EMPTY-DECL: error: empty records are not yet supported{{$}}
+
+# CASE EMPTY-UNUSED — Reject EMPTY storage through unused context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {}> module { cir.func @f() { %v_unused = cir.alloca "unused" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.EMPTY-UNUSED.stdout 2> %t.EMPTY-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY-UNUSED --input-file=%t.EMPTY-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EMPTY-UNUSED.stdout
+# EMPTY-UNUSED: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE EMPTY-DEAD — Reject EMPTY storage through dead context, without live field use.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !bad = !cir.struct<"Bad" {}> module { cir.func @f() { cir.return ^dead: %v_unused = cir.alloca "dead" align(8) : !cir.ptr<!bad> cir.return } }' | not %circc translate --language=c++17 > %t.EMPTY-DEAD.stdout 2> %t.EMPTY-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY-DEAD --input-file=%t.EMPTY-DEAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EMPTY-DEAD.stdout
+# EMPTY-DEAD: error: only scalar, supported record, and primitive rank-one array static allocas are supported by CIR preparation{{$}}
+
+# CASE ZERO — positive extent
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 0>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.ZERO.stdout 2> %t.ZERO.stderr
+# RUN: FileCheck %s --check-prefix=ZERO --input-file=%t.ZERO.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ZERO.stdout
+# ZERO: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<u, 8> x 0>'{{$}}
+
+# CASE EXTENT-INT64 — extent above INT64_MAX
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 9223372036854775808>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.EXTENT-INT64.stdout 2> %t.EXTENT-INT64.stderr
+# RUN: FileCheck %s --check-prefix=EXTENT-INT64 --input-file=%t.EXTENT-INT64.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTENT-INT64.stdout
+# EXTENT-INT64: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<u, 8> x 9223372036854775808>'{{$}}
+
+# CASE BYTES-INT64 — 8*N = 2^63
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!cir.int<u, 64> x 1152921504606846976>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.BYTES-INT64.stdout 2> %t.BYTES-INT64.stderr
+# RUN: FileCheck %s --check-prefix=BYTES-INT64 --input-file=%t.BYTES-INT64.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BYTES-INT64.stdout
+# BYTES-INT64: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<u, 64> x 1152921504606846976>'{{$}}
+
+# CASE BYTES-WRAP — 8*N = 2^64
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!cir.int<u, 64> x 2305843009213693952>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.BYTES-WRAP.stdout 2> %t.BYTES-WRAP.stderr
+# RUN: FileCheck %s --check-prefix=BYTES-WRAP --input-file=%t.BYTES-WRAP.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BYTES-WRAP.stdout
+# BYTES-WRAP: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<u, 64> x 2305843009213693952>'{{$}}
+
+# CASE CAP-FIELD — one field exceeds UINT32_MAX
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 4294967296>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.CAP-FIELD.stdout 2> %t.CAP-FIELD.stderr
+# RUN: FileCheck %s --check-prefix=CAP-FIELD --input-file=%t.CAP-FIELD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CAP-FIELD.stdout
+# CAP-FIELD: error: record layout byte size must fit in uint32_t and unsigned{{$}}
+
+# CASE CAP-SUM — each field bounded; sum = 4294967296
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 2147483648>, !cir.array<!u8 x 2147483648>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.CAP-SUM.stdout 2> %t.CAP-SUM.stderr
+# RUN: FileCheck %s --check-prefix=CAP-SUM --input-file=%t.CAP-SUM.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CAP-SUM.stdout
+# CAP-SUM: error: record layout byte size must fit in uint32_t and unsigned{{$}}
+
+# CASE CAP-ROUND — raw total 4294967289; round to alignment8 gives 4294967296
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!cir.int<u, 64> x 536870911>, !u8}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.CAP-ROUND.stdout 2> %t.CAP-ROUND.stderr
+# RUN: FileCheck %s --check-prefix=CAP-ROUND --input-file=%t.CAP-ROUND.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CAP-ROUND.stdout
+# CAP-ROUND: error: record layout byte size must fit in uint32_t and unsigned{{$}}
+
+# CASE CAP-NEXT-OFFSET — align second offset to 4294967296 before add
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 4294967294>, !cir.array<!cir.int<u, 64> x 1>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.CAP-NEXT-OFFSET.stdout 2> %t.CAP-NEXT-OFFSET.stderr
+# RUN: FileCheck %s --check-prefix=CAP-NEXT-OFFSET --input-file=%t.CAP-NEXT-OFFSET.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CAP-NEXT-OFFSET.stdout
+# CAP-NEXT-OFFSET: error: record layout byte size must fit in uint32_t and unsigned{{$}}
+
+# CASE CAP-HUGE-BIT-PRODUCT — extent/bytes fit int64 but record cap fails before native bit multiplication
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!u8 = !cir.int<u, 8> !bad = !cir.struct<"Bound" {!cir.array<!u8 x 9223372036854775807>}> module { cir.func private @type_only(!cir.ptr<!bad>) }' | not %circc translate --language=c++17 > %t.CAP-HUGE-BIT-PRODUCT.stdout 2> %t.CAP-HUGE-BIT-PRODUCT.stderr
+# RUN: FileCheck %s --check-prefix=CAP-HUGE-BIT-PRODUCT --input-file=%t.CAP-HUGE-BIT-PRODUCT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CAP-HUGE-BIT-PRODUCT.stdout
+# CAP-HUGE-BIT-PRODUCT: error: record layout byte size must fit in uint32_t and unsigned{{$}}
+
+# CASE EXTENT-NEGATIVE — The unsigned parser wraps -1 to UINT64_MAX; the project rejects this nonpositive-int64 extent.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo 'module { cir.func private @unused(!cir.ptr<!cir.struct<"Bad" {!cir.array<!cir.int<s, 32> x -1>}>>) }' | not %circc translate --language=c++17 > %t.EXTENT-NEGATIVE.stdout 2> %t.EXTENT-NEGATIVE.stderr
+# RUN: FileCheck %s --check-prefix=EXTENT-NEGATIVE --input-file=%t.EXTENT-NEGATIVE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTENT-NEGATIVE.stdout
+# EXTENT-NEGATIVE: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.array<!cir.int<s, 32> x 18446744073709551615>'{{$}}
+
+# CASE MEMBER-BASE-NONRECORD — Nonrecord member base.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo 'module { cir.func @f(%v_base: !cir.ptr<!cir.int<s, 32>>) { %v_field = cir.get_member %v_base[0] {name = "x"} : !cir.ptr<!cir.int<s, 32>> -> !cir.ptr<!cir.array<!cir.int<s, 32> x 5>> cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-BASE-NONRECORD.stdout 2> %t.MEMBER-BASE-NONRECORD.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-BASE-NONRECORD --input-file=%t.MEMBER-BASE-NONRECORD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-BASE-NONRECORD.stdout
+# MEMBER-BASE-NONRECORD: error: expected pointer to a record type{{$}}
+
+# CASE MEMBER-INDEX — Out-of-range field index, not a translator guard.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[7] {name = "cells"} : !rp -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-INDEX.stdout 2> %t.MEMBER-INDEX.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-INDEX --input-file=%t.MEMBER-INDEX.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-INDEX.stdout
+# MEMBER-INDEX: error: member index out of bounds{{$}}
+
+# CASE MEMBER-POINTEE — Result array extent mismatches native field.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !cir.ptr<!cir.array<!i x 3>> cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-POINTEE.stdout 2> %t.MEMBER-POINTEE.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-POINTEE --input-file=%t.MEMBER-POINTEE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-POINTEE.stdout
+# MEMBER-POINTEE: error: member type mismatch{{$}}
+
+# CASE MEMBER-UNKNOWN — Only name/index_attr properties admitted.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells", not_supported = true} : !rp -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-UNKNOWN.stdout 2> %t.MEMBER-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-UNKNOWN --input-file=%t.MEMBER-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-UNKNOWN.stdout
+# MEMBER-UNKNOWN: error: unsupported array member address attributes or shape{{$}}
+
+# CASE MEMBER-ALIGN-ANNOTATION — Unknown alignment annotation cannot grant an align16 field.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells", alignment = 16 : i64} : !rp -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-ALIGN-ANNOTATION.stdout 2> %t.MEMBER-ALIGN-ANNOTATION.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-ALIGN-ANNOTATION --input-file=%t.MEMBER-ALIGN-ANNOTATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-ALIGN-ANNOTATION.stdout
+# MEMBER-ALIGN-ANNOTATION: error: unsupported array member address attributes or shape{{$}}
+
+# CASE MEMBER-BASE-SPACE — Nondefault record pointer base; native member verification permits this shape.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !cir.ptr<!r, target_address_space(1)>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !cir.ptr<!r, target_address_space(1)> -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-BASE-SPACE.stdout 2> %t.MEMBER-BASE-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-BASE-SPACE --input-file=%t.MEMBER-BASE-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-BASE-SPACE.stdout
+# MEMBER-BASE-SPACE: error: array member addresses require an exact field index/type of a supported complete record and default-address-space pointers{{$}}
+
+# CASE MEMBER-RESULT-SPACE — Nondefault member pointer result.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !cir.ptr<!a, target_address_space(1)> cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-RESULT-SPACE.stdout 2> %t.MEMBER-RESULT-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-RESULT-SPACE --input-file=%t.MEMBER-RESULT-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-RESULT-SPACE.stdout
+# MEMBER-RESULT-SPACE: error: array member addresses require an exact field index/type of a supported complete record and default-address-space pointers{{$}}
+
+# CASE MEMBER-BOTH-SPACE — Equal but nondefault base/result spaces still excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !cir.ptr<!r, target_address_space(1)>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !cir.ptr<!r, target_address_space(1)> -> !cir.ptr<!a, target_address_space(1)> cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-BOTH-SPACE.stdout 2> %t.MEMBER-BOTH-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-BOTH-SPACE --input-file=%t.MEMBER-BOTH-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-BOTH-SPACE.stdout
+# MEMBER-BOTH-SPACE: error: array member addresses require an exact field index/type of a supported complete record and default-address-space pointers{{$}}
+
+# CASE DECAY-WRONG-TYPE — Native pointer-only decay checks do not prove exact terminal.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !cir.ptr<!cir.float> cir.return } }' | not %circc translate --language=c++17 > %t.DECAY-WRONG-TYPE.stdout 2> %t.DECAY-WRONG-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-WRONG-TYPE --input-file=%t.DECAY-WRONG-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-WRONG-TYPE.stdout
+# DECAY-WRONG-TYPE: error: array element addresses require direct local/global storage or a checked record array field and an exact default-address-space element pointer result{{$}}
+
+# CASE DECAY-UNKNOWN — Only inherent kind on decay.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep {unsupported = true} cir.return } }' | not %circc translate --language=c++17 > %t.DECAY-UNKNOWN.stdout 2> %t.DECAY-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-UNKNOWN --input-file=%t.DECAY-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-UNKNOWN.stdout
+# DECAY-UNKNOWN: error: unsupported array decay attributes or kind{{$}}
+
+# CASE DECAY-SPACE — Changing decay address space is native CastOp precedence.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !cir.ptr<!i, target_address_space(1)> cir.return } }' | not %circc translate --language=c++17 > %t.DECAY-SPACE.stdout 2> %t.DECAY-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=DECAY-SPACE --input-file=%t.DECAY-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-SPACE.stdout
+# DECAY-SPACE: error: 'cir.cast' op result type address space does not match the address space of the operand{{$}}
+
+# CASE ELEMENT-WRONG-TYPE — GetElement native result constraint.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_zero = cir.const #cir.int<0> : !n %v_p = cir.get_element %v_cells[%v_zero : !n] : !ap -> !cir.ptr<!cir.float> cir.return } }' | not %circc translate --language=c++17 > %t.ELEMENT-WRONG-TYPE.stdout 2> %t.ELEMENT-WRONG-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-WRONG-TYPE --input-file=%t.ELEMENT-WRONG-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-WRONG-TYPE.stdout
+# ELEMENT-WRONG-TYPE: error: 'cir.get_element' op failed to verify that type of 'result' matches element type of 'base'{{$}}
+
+# CASE ELEMENT-RESULT-SPACE — GetElement exact result space follows base.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_zero = cir.const #cir.int<0> : !n %v_p = cir.get_element %v_cells[%v_zero : !n] : !ap -> !cir.ptr<!i, target_address_space(1)> cir.return } }' | not %circc translate --language=c++17 > %t.ELEMENT-RESULT-SPACE.stdout 2> %t.ELEMENT-RESULT-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-RESULT-SPACE --input-file=%t.ELEMENT-RESULT-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-RESULT-SPACE.stdout
+# ELEMENT-RESULT-SPACE: error: 'cir.get_element' op failed to verify that type of 'result' matches element type of 'base'{{$}}
+
+# CASE ELEMENT-UNKNOWN — GetElement has no allowed custom attributes.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_zero = cir.const #cir.int<0> : !n %v_p = cir.get_element %v_cells[%v_zero : !n] {unsupported = true} : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.ELEMENT-UNKNOWN.stdout 2> %t.ELEMENT-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=ELEMENT-UNKNOWN --input-file=%t.ELEMENT-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ELEMENT-UNKNOWN.stdout
+# ELEMENT-UNKNOWN: error: array element addresses do not support attributes{{$}}
+
+# CASE INDEX-S8 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<s, 8>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<s, 8>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-S8.stdout 2> %t.INDEX-S8.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-S8 --input-file=%t.INDEX-S8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-S8.stdout
+# INDEX-S8: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-S16 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<s, 16>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<s, 16>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-S16.stdout 2> %t.INDEX-S16.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-S16 --input-file=%t.INDEX-S16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-S16.stdout
+# INDEX-S16: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-S32 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<s, 32>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<s, 32>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-S32.stdout 2> %t.INDEX-S32.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-S32 --input-file=%t.INDEX-S32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-S32.stdout
+# INDEX-S32: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-U8 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<u, 8>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<u, 8>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-U8.stdout 2> %t.INDEX-U8.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-U8 --input-file=%t.INDEX-U8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-U8.stdout
+# INDEX-U8: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-U16 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<u, 16>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<u, 16>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-U16.stdout 2> %t.INDEX-U16.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-U16 --input-file=%t.INDEX-U16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-U16.stdout
+# INDEX-U16: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-U32 — Narrow runtime index even when unused.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<u, 32>) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_index : !cir.int<u, 32>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-U32.stdout 2> %t.INDEX-U32.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-U32 --input-file=%t.INDEX-U32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-U32.stdout
+# INDEX-U32: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-BLOCK — Narrow nonentry block argument.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_index: !cir.int<s, 16>) { cir.br ^next(%v_index : !cir.int<s, 16>) ^next(%v_narrow: !cir.int<s, 16>): %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.get_element %v_cells[%v_narrow : !cir.int<s, 16>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-BLOCK.stdout 2> %t.INDEX-BLOCK.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-BLOCK --input-file=%t.INDEX-BLOCK.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-BLOCK.stdout
+# INDEX-BLOCK: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-COMPUTED — Computed narrow result is not a direct literal.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_one = cir.const #cir.int<1> : !i %v_index = cir.add %v_one, %v_one : !i %v_p = cir.get_element %v_cells[%v_index : !i] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-COMPUTED.stdout 2> %t.INDEX-COMPUTED.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-COMPUTED --input-file=%t.INDEX-COMPUTED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-COMPUTED.stdout
+# INDEX-COMPUTED: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-LITERAL-ATTR — Literal producer must have only its inherent value.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_index = cir.const #cir.int<1> : !i {unsupported = true} %v_p = cir.get_element %v_cells[%v_index : !i] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-LITERAL-ATTR.stdout 2> %t.INDEX-LITERAL-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-LITERAL-ATTR --input-file=%t.INDEX-LITERAL-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-LITERAL-ATTR.stdout
+# INDEX-LITERAL-ATTR: error: array element addresses require 64-bit runtime indices or narrow integer literals{{$}}
+
+# CASE INDEX-BITINT — Fundamental index ODS constraint before project.
+# Observed layer: native parser/verifier; native exit 1.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_zero = cir.const #cir.int<0> : !cir.int<s, 64, bitint> %v_p = cir.get_element %v_cells[%v_zero : !cir.int<s, 64, bitint>] : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.INDEX-BITINT.stdout 2> %t.INDEX-BITINT.stderr
+# RUN: FileCheck %s --check-prefix=INDEX-BITINT --input-file=%t.INDEX-BITINT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INDEX-BITINT.stdout
+# INDEX-BITINT: error: 'cir.get_element' op operand #1 must be fundamental integer type, but got '!cir.int<s, 64, bitint>'{{$}}
+
+# CASE MEMBER-LOAD — No whole-array load, including dead result.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_value = cir.load %v_cells : !ap, !a cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-LOAD.stdout 2> %t.MEMBER-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-LOAD --input-file=%t.MEMBER-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-LOAD.stdout
+# MEMBER-LOAD: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE MEMBER-CONST-STORE — No aggregate constant/store into member.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_value = cir.const #cir.zero : !a cir.store %v_value, %v_cells : !a, !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-CONST-STORE.stdout 2> %t.MEMBER-CONST-STORE.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-CONST-STORE --input-file=%t.MEMBER-CONST-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-CONST-STORE.stdout
+# MEMBER-CONST-STORE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ARRAY-CONSTANT — Unused array constant remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_value = cir.const #cir.zero : !a cir.return } }' | not %circc translate --language=c++17 > %t.ARRAY-CONSTANT.stdout 2> %t.ARRAY-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-CONSTANT --input-file=%t.ARRAY-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-CONSTANT.stdout
+# ARRAY-CONSTANT: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# CASE ARRAY-EXTRACT — Array extraction from record SSA remains negative; scalar neighbor extraction positive.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_value: !r) { %v_array = cir.extract_member %v_value[1] : !r -> !a cir.return } }' | not %circc translate --language=c++17 > %t.ARRAY-EXTRACT.stdout 2> %t.ARRAY-EXTRACT.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-EXTRACT --input-file=%t.ARRAY-EXTRACT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-EXTRACT.stdout
+# ARRAY-EXTRACT: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# CASE MEMBER-TO-MEMBER — Member-array copy is not whole-record copy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_destination: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_other = cir.get_member %v_destination[1] {name = "cells"} : !rp -> !ap cir.copy %v_cells to %v_other : !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-TO-MEMBER.stdout 2> %t.MEMBER-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-TO-MEMBER --input-file=%t.MEMBER-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-TO-MEMBER.stdout
+# MEMBER-TO-MEMBER: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE MEMBER-TO-LOCAL — Member source is not direct immutable backing GetGlobal.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_local = cir.alloca "local" align(4) init : !ap cir.copy %v_cells to %v_local : !ap cir.return } }' | not %circc translate --language=c++17 > %t.MEMBER-TO-LOCAL.stdout 2> %t.MEMBER-TO-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=MEMBER-TO-LOCAL --input-file=%t.MEMBER-TO-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MEMBER-TO-LOCAL.stdout
+# MEMBER-TO-LOCAL: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE LOCAL-TO-MEMBER — Member destination is not direct init alloca.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_local = cir.alloca "local" align(4) : !ap cir.copy %v_local to %v_cells : !ap cir.return } }' | not %circc translate --language=c++17 > %t.LOCAL-TO-MEMBER.stdout 2> %t.LOCAL-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=LOCAL-TO-MEMBER --input-file=%t.LOCAL-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOCAL-TO-MEMBER.stdout
+# LOCAL-TO-MEMBER: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE BACKING-TO-MEMBER — Private backing cannot initialize a member, even enclosing object could be init.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.member = #cir.zero : !a cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_source = cir.get_global @__const.member : !ap cir.copy %v_source to %v_cells : !ap cir.return } }' | not %circc translate --language=c++17 > %t.BACKING-TO-MEMBER.stdout 2> %t.BACKING-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=BACKING-TO-MEMBER --input-file=%t.BACKING-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BACKING-TO-MEMBER.stdout
+# BACKING-TO-MEMBER: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE INIT-ALLOCA-STILL-MEMBER — Enclosing record init does not prove unique/fresh member initialization.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.member = #cir.zero : !a cir.func @f() { %v_base = cir.alloca "owner" align(4) init : !rp %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_source = cir.get_global @__const.member : !ap cir.copy %v_source to %v_cells : !ap cir.return } }' | not %circc translate --language=c++17 > %t.INIT-ALLOCA-STILL-MEMBER.stdout 2> %t.INIT-ALLOCA-STILL-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=INIT-ALLOCA-STILL-MEMBER --input-file=%t.INIT-ALLOCA-STILL-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.INIT-ALLOCA-STILL-MEMBER.stdout
+# INIT-ALLOCA-STILL-MEMBER: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE RETAINED-STRING-TO-MEMBER — Retained identity must not turn string storage into consumable backing.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!s = !cir.int<s, 8> !a = !cir.array<!s x 3> !r = !cir.struct<"Bytes" {!a}> !ap = !cir.ptr<!a> module { cir.global "private" constant cir_private @".str" = #cir.const_array<"abc" : !a> : !a cir.func @f(%v_base: !cir.ptr<!r>) { %v_cells = cir.get_member %v_base[0] {name = "cells"} : !cir.ptr<!r> -> !ap %v_src = cir.get_global @".str" : !ap cir.copy %v_src to %v_cells : !ap cir.return } }' | not %circc translate --language=c++17 > %t.RETAINED-STRING-TO-MEMBER.stdout 2> %t.RETAINED-STRING-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=RETAINED-STRING-TO-MEMBER --input-file=%t.RETAINED-STRING-TO-MEMBER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RETAINED-STRING-TO-MEMBER.stdout
+# RETAINED-STRING-TO-MEMBER: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE DEFAULTED-MEMBER-COPY — Copy-ctor member-array copy is outside custom ctor policy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @copy(%v_base: !rp, %v_destination: !rp) func_info<#cir.cxx_ctor<!r, copy, trivial 1>> { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_other = cir.get_member %v_destination[1] {name = "cells"} : !rp -> !ap cir.copy %v_cells to %v_other : !ap cir.return } }' | not %circc translate --language=c++17 > %t.DEFAULTED-MEMBER-COPY.stdout 2> %t.DEFAULTED-MEMBER-COPY.stderr
+# RUN: FileCheck %s --check-prefix=DEFAULTED-MEMBER-COPY --input-file=%t.DEFAULTED-MEMBER-COPY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DEFAULTED-MEMBER-COPY.stdout
+# DEFAULTED-MEMBER-COPY: error: array copies are supported only as one direct initialization of a mutable init alloca from a synthetic backing global{{$}}
+
+# CASE ESCAPE-COMPARE — Whole member-array address compare forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_same = cir.cmp eq %v_cells, %v_cells : !ap cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-COMPARE.stdout 2> %t.ESCAPE-COMPARE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-COMPARE --input-file=%t.ESCAPE-COMPARE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-COMPARE.stdout
+# ESCAPE-COMPARE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-TRUTH — Whole member-array address truth forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_truth = cir.cast ptr_to_bool %v_cells : !ap -> !cir.bool cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-TRUTH.stdout 2> %t.ESCAPE-TRUTH.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-TRUTH --input-file=%t.ESCAPE-TRUTH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-TRUTH.stdout
+# ESCAPE-TRUTH: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-BITCAST — Whole member-array address bitcast forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_alias = cir.cast bitcast %v_cells : !ap -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-BITCAST.stdout 2> %t.ESCAPE-BITCAST.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-BITCAST --input-file=%t.ESCAPE-BITCAST.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-BITCAST.stdout
+# ESCAPE-BITCAST: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-VOIDCAST — Whole member-array address voidcast forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_alias = cir.cast bitcast %v_cells : !ap -> !cir.ptr<!cir.void> cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-VOIDCAST.stdout 2> %t.ESCAPE-VOIDCAST.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-VOIDCAST --input-file=%t.ESCAPE-VOIDCAST.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-VOIDCAST.stdout
+# ESCAPE-VOIDCAST: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-STRIDE — Whole member-array address stride forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_one = cir.const #cir.int<1> : !n %v_alias = cir.ptr_stride %v_cells, %v_one : (!ap, !n) -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-STRIDE.stdout 2> %t.ESCAPE-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-STRIDE --input-file=%t.ESCAPE-STRIDE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-STRIDE.stdout
+# ESCAPE-STRIDE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-DIFF — Whole member-array address diff forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_difference = cir.ptr_diff %v_cells, %v_cells : !ap -> !n cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-DIFF.stdout 2> %t.ESCAPE-DIFF.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-DIFF --input-file=%t.ESCAPE-DIFF.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-DIFF.stdout
+# ESCAPE-DIFF: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-STORE — Whole member-array address store forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_slot = cir.alloca "array_pointer" align(8) : !cir.ptr<!ap> cir.store %v_cells, %v_slot : !ap, !cir.ptr<!ap> cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-STORE.stdout 2> %t.ESCAPE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-STORE --input-file=%t.ESCAPE-STORE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-STORE.stdout
+# ESCAPE-STORE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-FORWARD-SCOPE — Whole member-array address forward-scope forbidden; dead users count.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_alias = cir.scope { cir.yield %v_cells : !ap } : !ap cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-FORWARD-SCOPE.stdout 2> %t.ESCAPE-FORWARD-SCOPE.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-FORWARD-SCOPE --input-file=%t.ESCAPE-FORWARD-SCOPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-FORWARD-SCOPE.stdout
+# ESCAPE-FORWARD-SCOPE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-CALL — Call of whole array pointer.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.call @escape(%v_cells) : (!ap) -> () cir.return } cir.func private @escape(!ap) }' | not %circc translate --language=c++17 > %t.ESCAPE-CALL.stdout 2> %t.ESCAPE-CALL.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-CALL --input-file=%t.ESCAPE-CALL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-CALL.stdout
+# ESCAPE-CALL: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-RETURN — Array pointer function return independently forbidden.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) -> !ap { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.return %v_cells : !ap } }' | not %circc translate --language=c++17 > %t.ESCAPE-RETURN.stdout 2> %t.ESCAPE-RETURN.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-RETURN --input-file=%t.ESCAPE-RETURN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-RETURN.stdout
+# ESCAPE-RETURN: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE ESCAPE-BRANCH — Whole array address block forwarding.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.br ^next(%v_cells : !ap) ^next(%v_array: !ap): cir.return } }' | not %circc translate --language=c++17 > %t.ESCAPE-BRANCH.stdout 2> %t.ESCAPE-BRANCH.stderr
+# RUN: FileCheck %s --check-prefix=ESCAPE-BRANCH --input-file=%t.ESCAPE-BRANCH.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ESCAPE-BRANCH.stdout
+# ESCAPE-BRANCH: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE SIGNATURE-ARRAY — Bare array parameter even declaration-only.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!a) }' | not %circc translate --language=c++17 > %t.SIGNATURE-ARRAY.stdout 2> %t.SIGNATURE-ARRAY.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-ARRAY --input-file=%t.SIGNATURE-ARRAY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-ARRAY.stdout
+# SIGNATURE-ARRAY: error: array values and pointers to arrays are not supported in function signatures{{$}}
+
+# CASE SIGNATURE-ARRAY-PTR — Pointer-to-array parameter even declaration-only.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!ap) }' | not %circc translate --language=c++17 > %t.SIGNATURE-ARRAY-PTR.stdout 2> %t.SIGNATURE-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-ARRAY-PTR --input-file=%t.SIGNATURE-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-ARRAY-PTR.stdout
+# SIGNATURE-ARRAY-PTR: error: array values and pointers to arrays are not supported in function signatures{{$}}
+
+# CASE SIGNATURE-PTR-CHAIN — Pointer chain does not authorize array signature.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!cir.ptr<!ap>) }' | not %circc translate --language=c++17 > %t.SIGNATURE-PTR-CHAIN.stdout 2> %t.SIGNATURE-PTR-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=SIGNATURE-PTR-CHAIN --input-file=%t.SIGNATURE-PTR-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SIGNATURE-PTR-CHAIN.stdout
+# SIGNATURE-PTR-CHAIN: error: array values and pointers to arrays are not supported in function signatures{{$}}
+
+# CASE SLOT-ARRAY-PTR — Unused pointer-to-array slot remains forbidden.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_slot = cir.alloca "arrayptr" align(8) : !cir.ptr<!ap> cir.return } }' | not %circc translate --language=c++17 > %t.SLOT-ARRAY-PTR.stdout 2> %t.SLOT-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=SLOT-ARRAY-PTR --input-file=%t.SLOT-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SLOT-ARRAY-PTR.stdout
+# SLOT-ARRAY-PTR: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# CASE GLOBAL-ARRAY-PTR — Pointer-to-array global slot.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @slot : !ap }' | not %circc translate --language=c++17 > %t.GLOBAL-ARRAY-PTR.stdout 2> %t.GLOBAL-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=GLOBAL-ARRAY-PTR --input-file=%t.GLOBAL-ARRAY-PTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GLOBAL-ARRAY-PTR.stdout
+# GLOBAL-ARRAY-PTR: error: pointer-to-array globals are not supported{{$}}
+
+# CASE UNKNOWN-ORIGIN — Only direct local/global or checked member origins; no arbitrary pointer token.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_array = cir.const #cir.ptr<null> : !ap %v_p = cir.cast array_to_ptrdecay %v_array : !ap -> !ep cir.return } }' | not %circc translate --language=c++17 > %t.UNKNOWN-ORIGIN.stdout 2> %t.UNKNOWN-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=UNKNOWN-ORIGIN --input-file=%t.UNKNOWN-ORIGIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-ORIGIN.stdout
+# UNKNOWN-ORIGIN: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# CASE UNKNOWN-ORIGIN-UNUSED — Unused invalid origin must still reject.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_array = cir.const #cir.ptr<null> : !ap cir.return } }' | not %circc translate --language=c++17 > %t.UNKNOWN-ORIGIN-UNUSED.stdout 2> %t.UNKNOWN-ORIGIN-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=UNKNOWN-ORIGIN-UNUSED --input-file=%t.UNKNOWN-ORIGIN-UNUSED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNKNOWN-ORIGIN-UNUSED.stdout
+# UNKNOWN-ORIGIN-UNUSED: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# CASE METADATA-ALIGN16 — Array bytes cannot broaden layout/ABI/trivial-dtor policy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 16>}} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-ALIGN16.stdout 2> %t.METADATA-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-ALIGN16 --input-file=%t.METADATA-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-ALIGN16.stdout
+# METADATA-ALIGN16: error: record alignment 16 does not match the natural C struct alignment 4; packed and over-aligned record layouts are not yet supported{{$}}
+
+# CASE METADATA-WRONGALIGN — Array bytes cannot broaden layout/ABI/trivial-dtor policy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 2>}} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-WRONGALIGN.stdout 2> %t.METADATA-WRONGALIGN.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-WRONGALIGN --input-file=%t.METADATA-WRONGALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-WRONGALIGN.stdout
+# METADATA-WRONGALIGN: error: record alignment 2 does not match the natural C struct alignment 4; packed and over-aligned record layouts are not yet supported{{$}}
+
+# CASE METADATA-DTOR — Array bytes cannot broaden layout/ABI/trivial-dtor policy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = false, record_align = 4>}} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-DTOR.stdout 2> %t.METADATA-DTOR.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-DTOR --input-file=%t.METADATA-DTOR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-DTOR.stdout
+# METADATA-DTOR: error: records with nontrivial destruction or special C++ argument passing are not yet supported{{$}}
+
+# CASE METADATA-PASSING — Array bytes cannot broaden layout/ABI/trivial-dtor policy.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = cannot_pass_in_regs, has_trivial_dtor = true, record_align = 4>}} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-PASSING.stdout 2> %t.METADATA-PASSING.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-PASSING --input-file=%t.METADATA-PASSING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-PASSING.stdout
+# METADATA-PASSING: error: records with nontrivial destruction or special C++ argument passing are not yet supported{{$}}
+
+# CASE METADATA-DICTIONARY — Layouts must remain a dictionary.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = 7 : i64} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-DICTIONARY.stdout 2> %t.METADATA-DICTIONARY.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-DICTIONARY --input-file=%t.METADATA-DICTIONARY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-DICTIONARY.stdout
+# METADATA-DICTIONARY: error: cir.record_layouts must be a dictionary{{$}}
+
+# CASE METADATA-ENTRY — Layout entry must be RecordLayoutAttr.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = 7 : i64}} { cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.METADATA-ENTRY.stdout 2> %t.METADATA-ENTRY.stderr
+# RUN: FileCheck %s --check-prefix=METADATA-ENTRY --input-file=%t.METADATA-ENTRY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.METADATA-ENTRY.stdout
+# METADATA-ENTRY: error: expected cir.record_layout metadata for "R"{{$}}
+
+# CASE RECORD-ALLOCA-OVERALIGN — Large native array field does not permit align16 record alloca.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_object = cir.alloca "overaligned" align(16) : !rp cir.return } }' | not %circc translate --language=c++17 > %t.RECORD-ALLOCA-OVERALIGN.stdout 2> %t.RECORD-ALLOCA-OVERALIGN.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-ALLOCA-OVERALIGN --input-file=%t.RECORD-ALLOCA-OVERALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-ALLOCA-OVERALIGN.stdout
+# RECORD-ALLOCA-OVERALIGN: error: over-aligned allocas are not representable by the current EmitC lowering{{$}}
+
+# CASE RECORD-GLOBAL-OVERALIGN — Natural record alignment4 is required for record globals.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" external @object : !r {alignment = 16 : i64} }' | not %circc translate --language=c++17 > %t.RECORD-GLOBAL-OVERALIGN.stdout 2> %t.RECORD-GLOBAL-OVERALIGN.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-GLOBAL-OVERALIGN --input-file=%t.RECORD-GLOBAL-OVERALIGN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-GLOBAL-OVERALIGN.stdout
+# RECORD-GLOBAL-OVERALIGN: error: over-aligned globals are not representable by the current EmitC lowering{{$}}
+
+# CASE RECORD-INCOMPLETE-VALUE — Incomplete pointee allowed, incomplete by-value record forbidden.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!r = !cir.struct<"Incomplete" incomplete> module { cir.func private @unused(!r) }' | not %circc translate --language=c++17 > %t.RECORD-INCOMPLETE-VALUE.stdout 2> %t.RECORD-INCOMPLETE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-INCOMPLETE-VALUE --input-file=%t.RECORD-INCOMPLETE-VALUE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-INCOMPLETE-VALUE.stdout
+# RECORD-INCOMPLETE-VALUE: error: incomplete record values are not yet supported{{$}}
+
+# CASE RECORD-ANONYMOUS — Anonymous syntax and admission must be captured; do not count parser rejection as project coverage.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!r = !cir.struct<{!cir.array<!cir.int<s, 32> x 3>}> module { cir.func private @unused(!cir.ptr<!r>) }' | not %circc translate --language=c++17 > %t.RECORD-ANONYMOUS.stdout 2> %t.RECORD-ANONYMOUS.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-ANONYMOUS --input-file=%t.RECORD-ANONYMOUS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-ANONYMOUS.stdout
+# RECORD-ANONYMOUS: error: anonymous records are not yet supported{{$}}
+
+# CASE CTOR-DEFAULT — Only ordinary parameterized custom constructor metadata admitted.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @ctor(%v_self: !rp, %v_seed: !i) func_info<#cir.cxx_ctor<!r, default>> { cir.return } }' | not %circc translate --language=c++17 > %t.CTOR-DEFAULT.stdout 2> %t.CTOR-DEFAULT.stderr
+# RUN: FileCheck %s --check-prefix=CTOR-DEFAULT --input-file=%t.CTOR-DEFAULT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CTOR-DEFAULT.stdout
+# CTOR-DEFAULT: error: function has visibility, ABI, or metadata attributes that are not yet supported{{$}}
+
+# CASE CTOR-COPY — Only ordinary parameterized custom constructor metadata admitted.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @ctor(%v_self: !rp, %v_seed: !i) func_info<#cir.cxx_ctor<!r, copy>> { cir.return } }' | not %circc translate --language=c++17 > %t.CTOR-COPY.stdout 2> %t.CTOR-COPY.stderr
+# RUN: FileCheck %s --check-prefix=CTOR-COPY --input-file=%t.CTOR-COPY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CTOR-COPY.stdout
+# CTOR-COPY: error: function has visibility, ABI, or metadata attributes that are not yet supported{{$}}
+
+# CASE CTOR-MOVE — Only ordinary parameterized custom constructor metadata admitted.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @ctor(%v_self: !rp, %v_seed: !i) func_info<#cir.cxx_ctor<!r, move>> { cir.return } }' | not %circc translate --language=c++17 > %t.CTOR-MOVE.stdout 2> %t.CTOR-MOVE.stderr
+# RUN: FileCheck %s --check-prefix=CTOR-MOVE --input-file=%t.CTOR-MOVE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CTOR-MOVE.stdout
+# CTOR-MOVE: error: function has visibility, ABI, or metadata attributes that are not yet supported{{$}}
+
+# CASE CTOR-THIS — Explicit this must exactly match custom metadata.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> !other = !cir.struct<"Other" {!i}> module { cir.func @ctor(%v_self: !cir.ptr<!other>, %v_seed: !i) func_info<#cir.cxx_ctor<!r, custom>> { cir.return } }' | not %circc translate --language=c++17 > %t.CTOR-THIS.stdout 2> %t.CTOR-THIS.stderr
+# RUN: FileCheck %s --check-prefix=CTOR-THIS --input-file=%t.CTOR-THIS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CTOR-THIS.stdout
+# CTOR-THIS: error: function has visibility, ABI, or metadata attributes that are not yet supported{{$}}
+
+# CASE CTOR-ALIAS-CHAIN — Array admission must not weaken alias-chain guard.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @base(%v_self: !rp, %v_seed: !i) func_info<#cir.cxx_ctor<!r, custom>> { cir.return } cir.func private @middle(!rp, !i) alias(@base) func_info<#cir.cxx_ctor<!r, custom>> cir.func private @complete(!rp, !i) alias(@middle) func_info<#cir.cxx_ctor<!r, custom>> }' | not %circc translate --language=c++17 > %t.CTOR-ALIAS-CHAIN.stdout 2> %t.CTOR-ALIAS-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=CTOR-ALIAS-CHAIN --input-file=%t.CTOR-ALIAS-CHAIN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.CTOR-ALIAS-CHAIN.stdout
+# CTOR-ALIAS-CHAIN: error: constructor alias cycles and chains are not supported{{$}}
+
+# CASE SLOT-NONDOMINANCE — Binding initialization on one path does not dominate merged load.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_condition: !cir.bool) { %v_slot = cir.alloca "reference" align(8) init const : !cir.ptr<!rp> cir.brcond %v_condition ^initialize, ^read ^initialize: cir.store %v_base, %v_slot : !rp, !cir.ptr<!rp> cir.br ^read ^read: %v_bound = cir.load %v_slot : !cir.ptr<!rp>, !rp cir.return } }' | not %circc translate --language=c++17 > %t.SLOT-NONDOMINANCE.stdout 2> %t.SLOT-NONDOMINANCE.stderr
+# RUN: FileCheck %s --check-prefix=SLOT-NONDOMINANCE --input-file=%t.SLOT-NONDOMINANCE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SLOT-NONDOMINANCE.stdout
+# SLOT-NONDOMINANCE: error: dynamic, const, cleanup, and annotated allocas are not yet supported{{$}}
+
+# CASE SLOT-ESCAPE — Reference slot address escape retains const alloca rejection.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_slot = cir.alloca "reference" align(8) init const : !cir.ptr<!rp> cir.store %v_base, %v_slot : !rp, !cir.ptr<!rp> cir.call @escape(%v_slot) : (!cir.ptr<!rp>) -> () cir.return } cir.func private @escape(!cir.ptr<!rp>) }' | not %circc translate --language=c++17 > %t.SLOT-ESCAPE.stdout 2> %t.SLOT-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=SLOT-ESCAPE --input-file=%t.SLOT-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SLOT-ESCAPE.stdout
+# SLOT-ESCAPE: error: dynamic, const, cleanup, and annotated allocas are not yet supported{{$}}
+
+# CASE LOAD-VOLATILE — Specialized scalar member-element access remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.load volatile %v_p : !ep, !i cir.return } }' | not %circc translate --language=c++17 > %t.LOAD-VOLATILE.stdout 2> %t.LOAD-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=LOAD-VOLATILE --input-file=%t.LOAD-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOAD-VOLATILE.stdout
+# LOAD-VOLATILE: error: specialized loads are not yet supported{{$}}
+
+# CASE STORE-VOLATILE — Specialized scalar member-element store remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.const #cir.int<1> : !i cir.store volatile %v_value, %v_p : !i, !ep cir.return } }' | not %circc translate --language=c++17 > %t.STORE-VOLATILE.stdout 2> %t.STORE-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=STORE-VOLATILE --input-file=%t.STORE-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STORE-VOLATILE.stdout
+# STORE-VOLATILE: error: specialized stores are not yet supported{{$}}
+
+# CASE LOAD-ATOMIC-SEQ-CST- — Specialized scalar member-element access remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.load atomic(seq_cst) %v_p : !ep, !i cir.return } }' | not %circc translate --language=c++17 > %t.LOAD-ATOMIC-SEQ-CST-.stdout 2> %t.LOAD-ATOMIC-SEQ-CST-.stderr
+# RUN: FileCheck %s --check-prefix=LOAD-ATOMIC-SEQ-CST- --input-file=%t.LOAD-ATOMIC-SEQ-CST-.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOAD-ATOMIC-SEQ-CST-.stdout
+# LOAD-ATOMIC-SEQ-CST-: error: specialized loads are not yet supported{{$}}
+
+# CASE STORE-ATOMIC-SEQ-CST- — Specialized scalar member-element store remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.const #cir.int<1> : !i cir.store atomic(seq_cst) %v_value, %v_p : !i, !ep cir.return } }' | not %circc translate --language=c++17 > %t.STORE-ATOMIC-SEQ-CST-.stdout 2> %t.STORE-ATOMIC-SEQ-CST-.stderr
+# RUN: FileCheck %s --check-prefix=STORE-ATOMIC-SEQ-CST- --input-file=%t.STORE-ATOMIC-SEQ-CST-.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STORE-ATOMIC-SEQ-CST-.stdout
+# STORE-ATOMIC-SEQ-CST-: error: specialized stores are not yet supported{{$}}
+
+# CASE LOAD-NONTEMPORAL — Specialized scalar member-element access remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.load nontemporal %v_p : !ep, !i cir.return } }' | not %circc translate --language=c++17 > %t.LOAD-NONTEMPORAL.stdout 2> %t.LOAD-NONTEMPORAL.stderr
+# RUN: FileCheck %s --check-prefix=LOAD-NONTEMPORAL --input-file=%t.LOAD-NONTEMPORAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOAD-NONTEMPORAL.stdout
+# LOAD-NONTEMPORAL: error: specialized loads are not yet supported{{$}}
+
+# CASE STORE-NONTEMPORAL — Specialized scalar member-element store remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.const #cir.int<1> : !i cir.store nontemporal %v_value, %v_p : !i, !ep cir.return } }' | not %circc translate --language=c++17 > %t.STORE-NONTEMPORAL.stdout 2> %t.STORE-NONTEMPORAL.stderr
+# RUN: FileCheck %s --check-prefix=STORE-NONTEMPORAL --input-file=%t.STORE-NONTEMPORAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STORE-NONTEMPORAL.stdout
+# STORE-NONTEMPORAL: error: specialized stores are not yet supported{{$}}
+
+# CASE LOAD-INVARIANT — Specialized scalar member-element access remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.load invariant %v_p : !ep, !i cir.return } }' | not %circc translate --language=c++17 > %t.LOAD-INVARIANT.stdout 2> %t.LOAD-INVARIANT.stderr
+# RUN: FileCheck %s --check-prefix=LOAD-INVARIANT --input-file=%t.LOAD-INVARIANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOAD-INVARIANT.stdout
+# LOAD-INVARIANT: error: specialized loads are not yet supported{{$}}
+
+# CASE LOAD-ALIGN-1- — Specialized scalar member-element access remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.load align(1) %v_p : !ep, !i cir.return } }' | not %circc translate --language=c++17 > %t.LOAD-ALIGN-1-.stdout 2> %t.LOAD-ALIGN-1-.stderr
+# RUN: FileCheck %s --check-prefix=LOAD-ALIGN-1- --input-file=%t.LOAD-ALIGN-1-.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LOAD-ALIGN-1-.stdout
+# LOAD-ALIGN-1-: error: specialized loads are not yet supported{{$}}
+
+# CASE STORE-ALIGN-1- — Specialized scalar member-element store remains excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_value = cir.const #cir.int<1> : !i cir.store align(1) %v_value, %v_p : !i, !ep cir.return } }' | not %circc translate --language=c++17 > %t.STORE-ALIGN-1-.stdout 2> %t.STORE-ALIGN-1-.stderr
+# RUN: FileCheck %s --check-prefix=STORE-ALIGN-1- --input-file=%t.STORE-ALIGN-1-.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STORE-ALIGN-1-.stdout
+# STORE-ALIGN-1-: error: specialized stores are not yet supported{{$}}
+
+# CASE RECORD-COPY-VOLATILE — Preserve whole-record copy qualifier/tail-padding exclusions.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_other: !rp) { cir.copy %v_base to %v_other volatile : !rp cir.return } }' | not %circc translate --language=c++17 > %t.RECORD-COPY-VOLATILE.stdout 2> %t.RECORD-COPY-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-COPY-VOLATILE --input-file=%t.RECORD-COPY-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-COPY-VOLATILE.stdout
+# RECORD-COPY-VOLATILE: error: volatile and tail-padding-skipping record copies are not yet supported{{$}}
+
+# CASE RECORD-COPY-SKIP_TAIL_PADDING — Preserve whole-record copy qualifier/tail-padding exclusions.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f(%v_base: !rp, %v_other: !rp) { cir.copy %v_base to %v_other skip_tail_padding : !rp cir.return } }' | not %circc translate --language=c++17 > %t.RECORD-COPY-SKIP_TAIL_PADDING.stdout 2> %t.RECORD-COPY-SKIP_TAIL_PADDING.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-COPY-SKIP_TAIL_PADDING --input-file=%t.RECORD-COPY-SKIP_TAIL_PADDING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-COPY-SKIP_TAIL_PADDING.stdout
+# RECORD-COPY-SKIP_TAIL_PADDING: error: volatile and tail-padding-skipping record copies are not yet supported{{$}}
+
+# CASE COLLISION-OFFSETOF — Native array fields still require support symbol collision checks.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @use(%v_base: !rp, %v_other: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.copy %v_base to %v_other : !rp cir.return } cir.func @offsetof() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-OFFSETOF.stdout 2> %t.COLLISION-OFFSETOF.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-OFFSETOF --input-file=%t.COLLISION-OFFSETOF.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-OFFSETOF.stdout
+# COLLISION-OFFSETOF: error: source symbol 'offsetof' conflicts with required C runtime support{{$}}
+
+# CASE COLLISION-MEMMOVE — Native array fields still require support symbol collision checks.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @use(%v_base: !rp, %v_other: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.copy %v_base to %v_other : !rp cir.return } cir.func @memmove() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-MEMMOVE.stdout 2> %t.COLLISION-MEMMOVE.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-MEMMOVE --input-file=%t.COLLISION-MEMMOVE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-MEMMOVE.stdout
+# COLLISION-MEMMOVE: error: source symbol 'memmove' conflicts with required C runtime support{{$}}
+
+# CASE COLLISION-NULL — Native array fields still require support symbol collision checks.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @use(%v_base: !rp, %v_other: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.copy %v_base to %v_other : !rp cir.return } cir.func @NULL() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-NULL.stdout 2> %t.COLLISION-NULL.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-NULL --input-file=%t.COLLISION-NULL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-NULL.stdout
+# COLLISION-NULL: error: source symbol 'NULL' conflicts with required C runtime support{{$}}
+
+# CASE COLLISION-SIZE_T — Native array fields still require support symbol collision checks.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @use(%v_base: !rp, %v_other: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap cir.copy %v_base to %v_other : !rp cir.return } cir.func @size_t() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-SIZE_T.stdout 2> %t.COLLISION-SIZE_T.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-SIZE_T --input-file=%t.COLLISION-SIZE_T.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-SIZE_T.stdout
+# COLLISION-SIZE_T: error: source symbol 'size_t' conflicts with required C runtime support{{$}}
+
+# CASE COLLISION-RECORDTAG — Current getRecordTypeName(struct.R) collides with source symbol.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!rp) cir.func @circc_record_7374727563742e52() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-RECORDTAG.stdout 2> %t.COLLISION-RECORDTAG.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-RECORDTAG --input-file=%t.COLLISION-RECORDTAG.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-RECORDTAG.stdout
+# COLLISION-RECORDTAG: error: generated record name 'circc_record_7374727563742e52' collides with a source symbol{{$}}
+
+# CASE COLLISION-A2-WRAPPER — Wrapper symbol collision independently retained.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @circc_array_storage_i32_5() { %v_array = cir.alloca "a" align(16) : !ap cir.return } cir.func private @unused(!rp) }' | not %circc translate --language=c++17 > %t.COLLISION-A2-WRAPPER.stdout 2> %t.COLLISION-A2-WRAPPER.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-A2-WRAPPER --input-file=%t.COLLISION-A2-WRAPPER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-A2-WRAPPER.stdout
+# COLLISION-A2-WRAPPER: error: generated array storage tag 'circc_array_storage_i32_5' collides with another symbol or generated tag{{$}}
+
+# CASE COLLISION-LOCAL — Generated locals remain reserved.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func private @unused(!rp) cir.func @v1() { cir.return } }' | not %circc translate --language=c++17 > %t.COLLISION-LOCAL.stdout 2> %t.COLLISION-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=COLLISION-LOCAL --input-file=%t.COLLISION-LOCAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COLLISION-LOCAL.stdout
+# COLLISION-LOCAL: error: source symbol 'v1' conflicts with generated local names{{$}}
+
+# CASE LATE-SCALAR — Late failure after valid member origin, A2 initialization and supported scope.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global "private" constant cir_private @__const.late = #cir.zero : !a cir.func @late(%v_base: !rp, %v_seed: !i) -> !i { %v_result = cir.scope { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep cir.store %v_seed, %v_p : !i, !ep %v_local = cir.alloca "array" align(16) init : !ap %v_src = cir.get_global @__const.late : !ap cir.copy %v_src to %v_local : !ap %v_loaded = cir.load %v_p : !ep, !i %v_bad = cir.add sat %v_loaded, %v_seed : !i cir.yield %v_bad : !i } : !i cir.return %v_result : !i } }' | not %circc translate --language=c++17 > %t.LATE-SCALAR.stdout 2> %t.LATE-SCALAR.stderr
+# RUN: FileCheck %s --check-prefix=LATE-SCALAR --input-file=%t.LATE-SCALAR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LATE-SCALAR.stdout
+# LATE-SCALAR: error: saturated integer arithmetic is not yet supported{{$}}
+
+# CASE LATE-RECORD-METADATA — Downstream record metadata failure must preserve A2/backing/member source.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !u8 = !cir.int<u, 8> !u16 = !cir.int<u, 16> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!u8, !a, !u16}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = false, record_align = 4>}} { cir.global "private" constant cir_private @__const.late_meta = #cir.zero : !a cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[1] {name = "cells"} : !rp -> !ap %v_p = cir.cast array_to_ptrdecay %v_cells : !ap -> !ep %v_local = cir.alloca "array" align(16) init : !ap %v_src = cir.get_global @__const.late_meta : !ap cir.copy %v_src to %v_local : !ap cir.return } }' | not %circc translate --language=c++17 > %t.LATE-RECORD-METADATA.stdout 2> %t.LATE-RECORD-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=LATE-RECORD-METADATA --input-file=%t.LATE-RECORD-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LATE-RECORD-METADATA.stdout
+# LATE-RECORD-METADATA: error: records with nontrivial destruction or special C++ argument passing are not yet supported{{$}}
+
+# CASE DEAD-MEMBER-ATTRIBUTE — Member metadata is checked even in an unreachable block.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!a}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> module { cir.func @f(%v_base: !rp) { cir.return ^dead: %v_cells = cir.get_member %v_base[0] {name = "cells", unsupported = true} : !rp -> !ap cir.return } }' | not %circc translate --language=c++17 > %t.DEAD-MEMBER-ATTRIBUTE.stdout 2> %t.DEAD-MEMBER-ATTRIBUTE.stderr
+# RUN: FileCheck %s --check-prefix=DEAD-MEMBER-ATTRIBUTE --input-file=%t.DEAD-MEMBER-ATTRIBUTE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DEAD-MEMBER-ATTRIBUTE.stdout
+# DEAD-MEMBER-ATTRIBUTE: error: unsupported array member address attributes or shape{{$}}
+
+# CASE DEAD-MEMBER-USER — A forbidden unreachable user still invalidates the member origin.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!a}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> module { cir.func @f(%v_base: !rp) { %v_cells = cir.get_member %v_base[0] {name = "cells"} : !rp -> !ap cir.return ^dead: %v_value = cir.load %v_cells : !ap, !a cir.return } }' | not %circc translate --language=c++17 > %t.DEAD-MEMBER-USER.stdout 2> %t.DEAD-MEMBER-USER.stderr
+# RUN: FileCheck %s --check-prefix=DEAD-MEMBER-USER --input-file=%t.DEAD-MEMBER-USER.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DEAD-MEMBER-USER.stdout
+# DEAD-MEMBER-USER: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# CASE RECORD-LOCAL-CONSTANT — Record aggregate SSA constants remain excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!a}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> module { cir.func @f() { %v_value = cir.const #cir.zero : !r cir.return } }' | not %circc translate --language=c++17 > %t.RECORD-LOCAL-CONSTANT.stdout 2> %t.RECORD-LOCAL-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-LOCAL-CONSTANT --input-file=%t.RECORD-LOCAL-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-LOCAL-CONSTANT.stdout
+# RECORD-LOCAL-CONSTANT: error: unsupported CIR constant for C++ translation{{$}}
+
+# CASE RECORD-GLOBAL-CONSTANT — Record aggregate global initializers remain excluded.
+# Observed layer: project validation/lowering; native exit 0.
+# RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 5> !r = !cir.struct<"R" {!a}> !rp = !cir.ptr<!r> !ap = !cir.ptr<!a> module { cir.global external @value = #cir.zero : !r }' | not %circc translate --language=c++17 > %t.RECORD-GLOBAL-CONSTANT.stdout 2> %t.RECORD-GLOBAL-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=RECORD-GLOBAL-CONSTANT --input-file=%t.RECORD-GLOBAL-CONSTANT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-GLOBAL-CONSTANT.stdout
+# RECORD-GLOBAL-CONSTANT: error: unsupported CIR global initializer for C++ translation{{$}}

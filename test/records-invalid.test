@@ -3,7 +3,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"Padded" padded {!i}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=PADDED
 # RUN: echo '!i = !cir.int<s, 32> !r = !cir.union<"U" {!i}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=UNION
 # RUN: echo '!i = !cir.int<s, 32> !a = !cir.struct<"A" {!i}> !b = !cir.struct<"B" {!a}> module { cir.func private @use(!cir.ptr<!b>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=NESTED
-# RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"A" {!cir.array<!i x 2>}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ARRAY
+# Primitive array fields are positive in record-array-fields.cir.
 # RUN: echo '!r = !cir.struct<"Virtual" {!cir.vptr}> module { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=VPTR
 # RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i, !i}> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = true, record_align = 8>}} { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=ALIGN
 # RUN: echo '!i = !cir.int<s, 32> !r = !cir.struct<"R" {!i}> module attributes {cir.record_layouts = {R = #cir.record_layout<arg_passing_kind = can_pass_in_regs, has_trivial_dtor = false, record_align = 4>}} { cir.func private @use(!cir.ptr<!r>) }' | not %circc translate 2>&1 | FileCheck %s --check-prefix=DTOR
@@ -22,8 +22,7 @@
 # PADDED: packed and explicitly padded records
 # UNION: union records are not yet supported
 # NESTED: nested record fields by value
-# ARRAY: record fields must have supported scalar or pointer types
-# VPTR: record fields must have supported scalar or pointer types
+# VPTR: record fields must have supported scalar, pointer, or primitive rank-one array types
 # ALIGN: does not match the natural C struct alignment
 # DTOR: records with nontrivial destruction
 # PASSING: special C++ argument passing

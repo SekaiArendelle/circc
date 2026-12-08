@@ -145,6 +145,7 @@ Run selected regression test files or directories (builds `circc` first):
 pixi run test test/globals.cir test/globals-invalid.test
 pixi run test test/c-output.cir test/c-compatibility.test
 pixi run test test/records.cir test/frontend-objects.test
+pixi run test test/record-array-fields.cir test/record-array-fields-invalid.test test/frontend-record-array-fields.test test/api.test
 pixi run test test/pointer-arithmetic.cir test/pointer-arithmetic-invalid.test
 ```
 

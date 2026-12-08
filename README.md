@@ -142,13 +142,23 @@ Element-address calculations use the same flat 64-bit address profile as pointer
 arithmetic, without runtime bounds checks. Runtime indices must be 64-bit;
 direct 8/16/32-bit integer literals are also supported.
 
-Named, flat records with scalar/pointer fields become C-compatible `struct`
-declarations. Out-of-line nonvirtual methods and custom constructors become
-ordinary functions with explicit object pointers. Supported operations include
-field addresses and extraction, value loads/stores and calls, and whole-record
-copies using `memmove`. Record names encode the CIR kind and name; fields use
-storage indices. This representation does not establish a template mangling
-policy.
+Named, flat records with scalar/pointer or positive fixed rank-one primitive
+array fields become C-compatible `struct` declarations. Array fields remain
+native `T[N]` with natural element alignment, including fields of at least 16
+bytes; standalone alignment-16 wrappers do not apply to fields. Complete record
+layout bytes, including implicit padding, must fit both uint32_t and unsigned
+before CIR size/offset queries. Checked direct array member addresses support
+only decay and element addresses, then ordinary scalar element loads/stores.
+Whole-array addresses cannot escape, and array members are not aggregate values.
+
+Out-of-line nonvirtual methods and custom constructors become ordinary functions
+with explicit object pointers. Scalar constructor body writes use the existing
+operations; member aggregate constant stores, backing copies, and whole-array
+member copies remain unsupported. Existing scalar field extraction and
+whole-record values, loads/stores, calls, returns, and block arguments remain
+supported. Whole-record copies use `memmove` of native sizeof, including padding
+and self-copy. Record names encode the CIR kind and name; fields use storage
+indices. This representation does not establish a template mangling policy.
 
 Structured scopes, if/else, conditional expressions, while/do/for loops,
 ordinary integer switches, break/continue, and early returns are normalized on
@@ -166,12 +176,12 @@ switch; continue targets a loop body across intervening switches. Range cases,
 statements before cases, and indirect case labels remain unsupported.
 
 Aggregate array values and general array copies, non-byte StringAttr storage,
-other array shapes, and array record fields remain unsupported. Constant-address
-GlobalView initializers, pointer-global string initializers, byte intrinsics,
-and general libc bindings require separate support. Nested records by value, unions,
-packed or over-aligned record layouts, visible bitfield operations,
-nontrivial destruction, other const allocas, dynamic allocas, indirect calls,
-and ABI-specific interfaces remain unsupported.
+other array shapes, and aggregate array member operations remain unsupported.
+Constant-address GlobalView initializers, pointer-global string initializers,
+byte intrinsics, and general libc bindings require separate support. Nested
+records by value, unions, packed or over-aligned record layouts, visible bitfield
+operations, nontrivial destruction, other const allocas, dynamic allocas,
+indirect calls, and ABI-specific interfaces remain unsupported.
 Inheritance, virtual dispatch, exceptions, and templates are outside the
 implemented subset. Validation uses the surviving CIR; it cannot recover source
 distinctions erased by the frontend. This is not yet general C++23 coverage.

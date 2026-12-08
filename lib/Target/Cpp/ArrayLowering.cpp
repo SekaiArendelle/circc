@@ -40,7 +40,7 @@ bool hasOnlyAttributes(mlir::Operation *operation,
 }
 
 // Look through pointer chains, but leave record validation to RecordLowering.
-// Its scalar-field predicate must continue rejecting arrays independently.
+// Its field-only storage contract does not admit general array values/pointees.
 bool containsArrayType(mlir::Type type) {
   while (auto pointer = mlir::dyn_cast<cir::PointerType>(type))
     type = pointer.getPointee();
@@ -275,8 +275,38 @@ void printArrayInitializerElement(llvm::raw_ostream &output,
     output << 'f';
 }
 
+// Check the origin independently of its users, including unused GetMemberOps.
+// Module-specific record layout/ABI checks remain in lowerRecordDeclarations.
+mlir::LogicalResult checkArrayMemberStorage(cir::GetMemberOp member) {
+  if (member->getNumOperands() != 1 || member->getNumResults() != 1 ||
+      member->getNumRegions() != 0 || member->getNumSuccessors() != 0 ||
+      !hasOnlyAttributes(member, {"name", "index_attr"}))
+    return member.emitError(
+        "unsupported array member address attributes or shape");
+  auto name = member->getAttrOfType<mlir::StringAttr>("name");
+  auto index = member->getAttrOfType<mlir::IntegerAttr>("index_attr");
+  auto base = mlir::dyn_cast<cir::PointerType>(member->getOperand(0).getType());
+  auto result =
+      mlir::dyn_cast<cir::PointerType>(member->getResult(0).getType());
+  auto record = base ? mlir::dyn_cast<cir::StructType>(base.getPointee())
+                     : cir::StructType{};
+  auto array = result ? mlir::dyn_cast<cir::ArrayType>(result.getPointee())
+                      : cir::ArrayType{};
+  if (!name || !index || !index.getType().isIndex() ||
+      index.getValue().isNegative() || !record || record.isIncomplete() ||
+      !circc::detail::isSupportedStorageType(record) || base.getAddrSpace() ||
+      !array || result.getAddrSpace() ||
+      index.getValue().getZExtValue() >= record.getNumElements() ||
+      record.getMembers()[index.getValue().getZExtValue()] != array)
+    return member.emitError(
+        "array member addresses require an exact field index/type of a "
+        "supported complete record and default-address-space pointers");
+  return checkArrayStorageType(array, member);
+}
+
 // Unlike the pinned CIR decay verifier, require an actual array source, exact
-// element/result agreement, default address spaces, and owned storage origins.
+// element/result agreement, default address spaces, and a checked direct
+// origin.
 mlir::LogicalResult checkArrayElementPointer(mlir::Value base,
                                              mlir::Type resultType,
                                              mlir::Operation *operation) {
@@ -286,11 +316,14 @@ mlir::LogicalResult checkArrayElementPointer(mlir::Value base,
   auto result = mlir::dyn_cast<cir::PointerType>(resultType);
   if (!array || pointer.getAddrSpace() || !result || result.getAddrSpace() ||
       result.getPointee() != array.getElementType() ||
-      !mlir::isa_and_nonnull<cir::AllocaOp, cir::GetGlobalOp>(
+      !mlir::isa_and_nonnull<cir::AllocaOp, cir::GetGlobalOp, cir::GetMemberOp>(
           base.getDefiningOp()))
     return operation->emitError(
-        "array element addresses require direct local/global array storage "
-        "and an exact default-address-space element pointer result");
+        "array element addresses require direct local/global storage or a "
+        "checked record array field and an exact default-address-space "
+        "element pointer result");
+  if (auto member = base.getDefiningOp<cir::GetMemberOp>())
+    return checkArrayMemberStorage(member);
   return checkArrayStorageType(array, operation);
 }
 
@@ -474,9 +507,12 @@ mlir::LogicalResult checkArrayOperation(mlir::Operation *operation) {
         getGlobal &&
         mlir::isa<cir::ArrayType>(getGlobal.getAddr().getType().getPointee()))
       return checkArrayGetGlobal(getGlobal);
+    if (auto member = mlir::dyn_cast<cir::GetMemberOp>(operation))
+      return circc::detail::checkArrayMemberAddress(member);
     return operation->emitError(
-        "only direct local/global storage may produce array addresses; array "
-        "SSA values and other pointers to arrays are not supported");
+        "only direct local/global storage and checked record array fields may "
+        "produce array addresses; array SSA values and other pointers to "
+        "arrays are not supported");
   }
   if (auto cast = mlir::dyn_cast<cir::CastOp>(operation);
       cast && cast.getKind() == cir::CastKind::array_to_ptrdecay)
@@ -1067,6 +1103,12 @@ bool isSupportedArrayStorageType(mlir::Type type) {
   return arrayStorageByteSize(type).has_value();
 }
 
+mlir::LogicalResult checkArrayMemberAddress(cir::GetMemberOp member) {
+  if (mlir::failed(checkArrayMemberStorage(member)))
+    return mlir::failure();
+  return checkArrayStorageUsers(member.getResult());
+}
+
 mlir::FailureOr<mlir::Type> convertArrayStorageType(mlir::Type type,
                                                     mlir::Operation *context,
                                                     mlir::OpBuilder &builder) {
@@ -1293,11 +1335,25 @@ lowerArrayOperation(mlir::Operation &operation, mlir::OpBuilder &builder,
     if (mlir::failed(checkArrayDecay(cast)))
       return mlir::failure();
     auto object = lookup(cast.getSrc(), cast, values);
+    auto type = convertType(cast.getType(), cast, builder);
+    if (mlir::failed(object) || mlir::failed(type))
+      return mlir::failure();
+    if (cast.getSrc().getDefiningOp<cir::GetMemberOp>()) {
+      // checkArrayDecay checked this exact defining origin. RecordOps maps it
+      // to a scalar first-element pointer without dereferencing the base.
+      // This tag must never relax the native-object rule for other origins.
+      if ((*object).getType() != *type) {
+        cast.emitError(
+            "checked array member decay requires its exact element pointer");
+        return mlir::failure();
+      }
+      values[cast.getResult()] = *object;
+      return mlir::success();
+    }
     auto sourcePointer = mlir::cast<cir::PointerType>(cast.getSrc().getType());
     auto storageType =
         convertArrayStorageType(sourcePointer.getPointee(), cast, builder);
-    auto type = convertType(cast.getType(), cast, builder);
-    if (mlir::failed(object) || mlir::failed(storageType) || mlir::failed(type))
+    if (mlir::failed(storageType))
       return mlir::failure();
     if ((*object).getType() != *storageType) {
       cast.emitError("array decay requires a native EmitC array object");

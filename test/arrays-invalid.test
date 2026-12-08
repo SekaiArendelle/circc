@@ -298,7 +298,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.alloca "cells" align(4) : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !cir.ptr<!cir.float> cir.return } }' | not %circc translate > %t.DECAY-ELEMENT.stdout 2> %t.DECAY-ELEMENT.stderr
 # RUN: FileCheck %s --check-prefix=DECAY-ELEMENT --input-file=%t.DECAY-ELEMENT.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-ELEMENT.stdout
-# DECAY-ELEMENT: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result
+# DECAY-ELEMENT: error: array element addresses require direct local/global storage or a checked record array field and an exact default-address-space element pointer result
 
 # Intent (DECAY-SCALAR-ORIGIN): Reject array decay of a scalar pointer, despite the permissive upstream decay verifier.
 # Evidence: checkArrayElementPointer requires actual ArrayType and direct local/global origin.
@@ -306,7 +306,7 @@
 # RUN: echo 'module { cir.func @f(%base: !cir.ptr<!cir.int<s, 32>>) { %result = cir.cast array_to_ptrdecay %base : !cir.ptr<!cir.int<s, 32>> -> !cir.ptr<!cir.int<s, 32>> cir.return } }' | not %circc translate > %t.DECAY-SCALAR-ORIGIN.stdout 2> %t.DECAY-SCALAR-ORIGIN.stderr
 # RUN: FileCheck %s --check-prefix=DECAY-SCALAR-ORIGIN --input-file=%t.DECAY-SCALAR-ORIGIN.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-SCALAR-ORIGIN.stdout
-# DECAY-SCALAR-ORIGIN: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result
+# DECAY-SCALAR-ORIGIN: error: array element addresses require direct local/global storage or a checked record array field and an exact default-address-space element pointer result
 
 # Intent (DECAY-NULL-ORIGIN): Reject a nonstorage array-address producer even when used only by decay.
 # Evidence: checkArrayOperation permits only direct array Alloca/GetGlobal producers; decay also checks origin.
@@ -314,7 +314,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %array = cir.const #cir.ptr<null> : !ap %result = cir.cast array_to_ptrdecay %array : !ap -> !ep cir.return } }' | not %circc translate > %t.DECAY-NULL-ORIGIN.stdout 2> %t.DECAY-NULL-ORIGIN.stderr
 # RUN: FileCheck %s --check-prefix=DECAY-NULL-ORIGIN --input-file=%t.DECAY-NULL-ORIGIN.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.DECAY-NULL-ORIGIN.stdout
-# DECAY-NULL-ORIGIN: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+# DECAY-NULL-ORIGIN: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported
 
 # Intent (DECAY-ALIASED-ORIGIN): Reject an array-address bitcast alias followed by decay.
 # Evidence: Storage-user whitelist and direct-origin rule disallow generic array aliases.
@@ -506,7 +506,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %value = cir.const #cir.zero : !a cir.return } }' | not %circc translate > %t.ARRAY-CONSTANT.stdout 2> %t.ARRAY-CONSTANT.stderr
 # RUN: FileCheck %s --check-prefix=ARRAY-CONSTANT --input-file=%t.ARRAY-CONSTANT.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-CONSTANT.stdout
-# ARRAY-CONSTANT: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+# ARRAY-CONSTANT: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported
 
 # Intent (ARRAY-STORE): Reject an aggregate array store.
 # Evidence: Storage-user whitelist rejects StoreOp; array ConstantOp is also forbidden.
@@ -562,7 +562,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 3> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %value = cir.scope { %aggregate = cir.const #cir.zero : !a cir.yield %aggregate : !a } : !a cir.return } }' | not %circc translate > %t.SCOPE-VALUE.stdout 2> %t.SCOPE-VALUE.stderr
 # RUN: FileCheck %s --check-prefix=SCOPE-VALUE --input-file=%t.SCOPE-VALUE.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SCOPE-VALUE.stdout
-# SCOPE-VALUE: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported
+# SCOPE-VALUE: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported
 
 # Intent (UNREACHABLE-USE): Reject a forbidden array-address use in an unreachable block.
 # Evidence: prepareArrays validates all blocks before target lowering skips unreachable blocks.
@@ -644,13 +644,7 @@
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BLOCK-ARRAY-PTR.stdout
 # BLOCK-ARRAY-PTR: error: array values and pointers to arrays are not supported as block arguments
 
-# Intent (RECORD-FIELD-ONE): Keep one-element arrays rejected as record fields; size == alignment is not a reason to admit them.
-# Evidence: RecordLowering.cpp validateRecord/isSupportedStorageType retain their scalar-field predicate independently of ArrayLowering.
-# Observed: Record field validation rejects the array-bearing field independently.
-# RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1> !r = !cir.struct<"OneArray" {!a}> module { cir.func private @unused(!cir.ptr<!r>) }' | not %circc translate > %t.RECORD-FIELD-ONE.stdout 2> %t.RECORD-FIELD-ONE.stderr
-# RUN: FileCheck %s --check-prefix=RECORD-FIELD-ONE --input-file=%t.RECORD-FIELD-ONE.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-FIELD-ONE.stdout
-# RECORD-FIELD-ONE: error: record fields must have supported scalar or pointer types; field index 0 has type '!cir.array<!cir.int<s, 32> x 1>'
+# One-element primitive array fields are positive in record-array-fields.cir.
 
 # Intent (RECORD-PTR-FIELD): Reject array-pointer fields in records.
 # Evidence: RecordLowering isSupportedStorageType follows field pointer chains and must still reject arrays.
@@ -658,7 +652,7 @@
 # RUN: echo '!a = !cir.array<!cir.int<s, 32> x 1> !r = !cir.struct<"ArrayAddress" {!cir.ptr<!a>}> module { cir.func private @unused(!cir.ptr<!r>) }' | not %circc translate > %t.RECORD-PTR-FIELD.stdout 2> %t.RECORD-PTR-FIELD.stderr
 # RUN: FileCheck %s --check-prefix=RECORD-PTR-FIELD --input-file=%t.RECORD-PTR-FIELD.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.RECORD-PTR-FIELD.stdout
-# RECORD-PTR-FIELD: error: record fields must have supported scalar or pointer types; field index 0 has type '!cir.ptr<!cir.array<!cir.int<s, 32> x 1>>'
+# RECORD-PTR-FIELD: error: record fields must have supported scalar, pointer, or primitive rank-one array types; field index 0 has type '!cir.ptr<!cir.array<!cir.int<s, 32> x 1>>'
 
 # Intent (VOLATILE-LOAD): Reject specialized access through a supported scalar array-element pointer.
 # Evidence: CIRToCpp.cpp lowerLoad/lowerStore specialized access guards remain unchanged.

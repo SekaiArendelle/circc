@@ -514,7 +514,7 @@
 # RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.func @f() { %vv = cir.const #cir.const_array<[#cir.int<1> : !i], trailing_zeros> : !a cir.return } }' | not %circc translate > %t.ARRAY-SSA-CONSTANT.stdout 2> %t.ARRAY-SSA-CONSTANT.stderr
 # RUN: FileCheck %s --check-prefix=ARRAY-SSA-CONSTANT --input-file=%t.ARRAY-SSA-CONSTANT.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-SSA-CONSTANT.stdout
-# ARRAY-SSA-CONSTANT: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+# ARRAY-SSA-CONSTANT: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
 
 # Intent (ARRAY-PTR-STRIDE): Reject arithmetic on array-storage pointers rather than scalar element pointers.
 # Source proof: A1-USERS, A2-PLAN.

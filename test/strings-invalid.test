@@ -360,7 +360,7 @@
 # RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %gg = cir.get_global @".str" : !ap %ee = cir.cast array_to_ptrdecay %gg : !ap -> !cir.ptr<!u> cir.return } }' | not %circc translate > %t.WRONG-DECAY-ELEMENT.stdout 2> %t.WRONG-DECAY-ELEMENT.stderr
 # RUN: FileCheck %s --check-prefix=WRONG-DECAY-ELEMENT --input-file=%t.WRONG-DECAY-ELEMENT.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.WRONG-DECAY-ELEMENT.stdout
-# WRONG-DECAY-ELEMENT: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result{{$}}
+# WRONG-DECAY-ELEMENT: error: array element addresses require direct local/global storage or a checked record array field and an exact default-address-space element pointer result{{$}}
 
 # Intent (A2-BACKING-ESCAPE): String admission must not weaken fully consumed __const.* backing proof.
 # Evidence: A2-COPY; A2-REFS. Preferred layer: project-A2.
@@ -432,7 +432,7 @@
 # RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.func @f() { %vv = cir.const #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.return } }' | not %circc translate > %t.ARRAY-CONSTANT-SSA.stdout 2> %t.ARRAY-CONSTANT-SSA.stderr
 # RUN: FileCheck %s --check-prefix=ARRAY-CONSTANT-SSA --input-file=%t.ARRAY-CONSTANT-SSA.stderr
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-CONSTANT-SSA.stdout
-# ARRAY-CONSTANT-SSA: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+# ARRAY-CONSTANT-SSA: error: only direct local/global storage and checked record array fields may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
 
 # Intent (PUBLIC-NAME): A public StringAttr global still obeys the existing source identifier policy.
 # Evidence: S-NAME; P-IDENT. Preferred layer: project.

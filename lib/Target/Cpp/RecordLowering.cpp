@@ -1,5 +1,6 @@
 #include "RecordLowering.h"
 
+#include "ArrayLowering.h"
 #include "CppLowering.h"
 
 #include "clang/CIR/Dialect/IR/CIRDialect.h"
@@ -15,9 +16,10 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
-#include "llvm/Support/MathExtras.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 namespace {
 
@@ -51,11 +53,31 @@ bool isSupportedStorageTypeImpl(mlir::Type type,
   if (!records.insert(record).second)
     return true;
   return llvm::all_of(record.getMembers(), [&](mlir::Type member) {
+    if (mlir::isa<cir::ArrayType>(member))
+      return circc::detail::isSupportedArrayStorageType(member);
     // Keeping by-value record fields out also avoids declaration ordering and
     // recursive by-value layout requirements in this initial subset.
     return !mlir::isa<cir::StructType>(member) &&
            isSupportedStorageTypeImpl(member, records);
   });
+}
+
+struct RecordFieldLayout {
+  uint64_t size;
+  uint64_t alignment;
+};
+
+// Call only for an admitted record field. Arrays use scalar element alignment,
+// independently of their byte size; standalone align(16) storage is unrelated.
+RecordFieldLayout getRecordFieldLayout(mlir::Type type) {
+  if (auto array = mlir::dyn_cast<cir::ArrayType>(type)) {
+    uint64_t alignment =
+        circc::detail::naturalAlignment(array.getElementType());
+    // The array storage predicate has already bounded this byte product.
+    return {array.getSize() * alignment, alignment};
+  }
+  uint64_t alignment = circc::detail::naturalAlignment(type);
+  return {alignment, alignment};
 }
 
 mlir::LogicalResult validateRecord(cir::StructType record,
@@ -81,29 +103,60 @@ mlir::LogicalResult validateRecord(cir::StructType record,
       return context->emitError("nested record fields by value are not yet "
                                 "supported; field index ")
              << index;
-    if (!circc::detail::isSupportedStorageType(member))
-      return context->emitError("record fields must have supported scalar or "
-                                "pointer types; field index ")
+    if (!(mlir::isa<cir::ArrayType>(member)
+              ? circc::detail::isSupportedArrayStorageType(member)
+              : circc::detail::isSupportedStorageType(member)))
+      return context->emitError("record fields must have supported scalar, "
+                                "pointer, or primitive rank-one array types; "
+                                "field index ")
              << index << " has type " << member;
   }
 
-  uint64_t offset = 0;
+  // CIR's size/offset accumulators and CopyOp's byte count narrow to unsigned.
+  // Bound the entire layout, including every round-up and final padding,
+  // before any native record layout query. The later bit product is uint64_t.
+  constexpr uint64_t maximumSize =
+      std::min<uint64_t>(std::numeric_limits<uint32_t>::max(),
+                         std::numeric_limits<unsigned>::max());
+  llvm::SmallVector<RecordFieldLayout> fields;
+  llvm::SmallVector<uint64_t> offsets;
+  uint64_t recordSize = 0;
+  uint64_t recordAlignment = 1;
+  for (mlir::Type member : record.getMembers()) {
+    RecordFieldLayout field = getRecordFieldLayout(member);
+    uint64_t padding =
+        (field.alignment - recordSize % field.alignment) % field.alignment;
+    if (padding > maximumSize - recordSize ||
+        field.size > maximumSize - recordSize - padding)
+      return context->emitError(
+          "record layout byte size must fit in uint32_t and unsigned");
+    recordSize += padding;
+    offsets.push_back(recordSize);
+    recordSize += field.size;
+    recordAlignment = std::max(recordAlignment, field.alignment);
+    fields.push_back(field);
+  }
+  uint64_t padding =
+      (recordAlignment - recordSize % recordAlignment) % recordAlignment;
+  if (padding > maximumSize - recordSize)
+    return context->emitError(
+        "record layout byte size must fit in uint32_t and unsigned");
+  recordSize += padding;
+
   for (auto [index, member] : llvm::enumerate(record.getMembers())) {
-    uint64_t alignment = circc::detail::naturalAlignment(member);
-    uint64_t size = alignment;
-    if (dataLayout.getTypeSize(member).getFixedValue() != size ||
-        dataLayout.getTypeABIAlignment(member) != alignment)
+    RecordFieldLayout field = fields[index];
+    auto size = dataLayout.getTypeSize(member);
+    if (size.isScalable() || size.getFixedValue() != field.size ||
+        dataLayout.getTypeABIAlignment(member) != field.alignment)
       return context->emitError("record field data layout does not match the "
-                                "conventional C scalar/pointer layout");
-    offset = llvm::alignTo(offset, alignment);
-    if (cir::RecordType(record).getElementOffset(dataLayout, index) != offset)
+                                "conventional C scalar/pointer/array layout");
+    if (cir::RecordType(record).getElementOffset(dataLayout, index) !=
+        offsets[index])
       return context->emitError("record field offset does not match the "
                                 "natural C struct layout");
-    offset += size;
   }
-  uint64_t recordAlignment = circc::detail::naturalAlignment(record);
-  if (dataLayout.getTypeSize(record).getFixedValue() !=
-          llvm::alignTo(offset, recordAlignment) ||
+  auto size = dataLayout.getTypeSize(record);
+  if (size.isScalable() || size.getFixedValue() != recordSize ||
       dataLayout.getTypeABIAlignment(record) != recordAlignment)
     return context->emitError("record data layout does not match the natural "
                               "C struct layout");
@@ -171,7 +224,7 @@ uint64_t naturalAlignment(mlir::Type type) {
       record && isSupportedStorageType(record)) {
     uint64_t alignment = 1;
     for (mlir::Type member : record.getMembers())
-      alignment = std::max(alignment, naturalAlignment(member));
+      alignment = std::max(alignment, getRecordFieldLayout(member).alignment);
     return alignment;
   }
   return 0;
@@ -271,7 +324,9 @@ mlir::LogicalResult lowerRecordDeclarations(mlir::ModuleOp sourceModule,
       return origin->emitError("generated record name '")
              << name << "' collides with another record type";
     for (mlir::Type member : record.getMembers()) {
-      auto converted = convertType(member, origin, builder);
+      auto converted = mlir::isa<cir::ArrayType>(member)
+                           ? convertArrayStorageType(member, origin, builder)
+                           : convertType(member, origin, builder);
       if (mlir::failed(converted))
         return mlir::failure();
       fieldTypes[index].push_back(*converted);

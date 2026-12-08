@@ -25,22 +25,27 @@ std::string getRecordTypeName(cir::StructType type);
 std::string getRecordFieldName(unsigned index);
 
 /// Conventional scalar/pointer alignment in bytes for the existing 64-bit
-/// target contract; supported records use their strictest field alignment.
-/// Return zero for unsupported scalar or record storage. Module-specific ABI
-/// metadata is checked separately by lowerRecordDeclarations.
+/// target contract; supported records use their strictest natural field
+/// alignment, including scalar element alignment for primitive array fields.
+/// Direct arrays still return zero. Return zero for unsupported storage.
+/// Module-specific ABI metadata is checked separately by
+/// lowerRecordDeclarations.
 uint64_t naturalAlignment(mlir::Type type);
 
 /// Accept supported scalars, default-address-space pointers, and complete,
-/// named, nonempty records with scalar/pointer fields. Pointer cycles
-/// terminate; void and named incomplete records are allowed only as pointees.
-/// Nested records by value, unions, arrays, and packed/padded or ABI-converted
-/// records are rejected. This type-only predicate does not validate module ABI
-/// metadata or operations.
+/// named, nonempty records with scalar/pointer or positive primitive rank-one
+/// array fields. Pointer cycles terminate; void and named incomplete records
+/// are allowed only as pointees. Direct array values/pointees, nested records
+/// by value, unions, and packed/padded or ABI-converted records are rejected.
+/// This type-only predicate does not validate total record byte bounds,
+/// module ABI metadata, or operations.
 bool isSupportedStorageType(mlir::Type type);
 
 /// Discover records in all operation/region types and attributes, including
 /// function signatures and allocation type attributes. Validate the bounded
-/// storage subset, ABI metadata, and generated names before emitting anything.
+/// storage subset, checked uint32_t/unsigned total layout byte bounds, ABI
+/// metadata, and generated names before emitting anything. Bound sizes and
+/// offsets before querying CIR record layout, including unused declarations.
 /// Complete records become native EmitC struct/field operations; incomplete
 /// records get forward declarations and must only be used through pointers.
 /// The pinned EmitC has no native struct forward declaration, so only those
