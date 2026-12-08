@@ -1,0 +1,2976 @@
+# REQUIRES: cir-frontend
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c++23 -O0 -fclangir -emit-cir %S/Inputs/strings-input.cpp -o %t.cpp.cir
+# RUN: FileCheck %s --check-prefix=CIR --match-full-lines --input-file=%t.cpp.cir
+# RUN: %circc translate --input=%t.cpp.cir --language=c11 --output=%t.frontend.c11.c
+# RUN: FileCheck %s --check-prefixes=CPP_OUT,CPP_OUT_COLD --match-full-lines --input-file=%t.frontend.c11.c
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 -DSTRINGS_EXPECT_SHARED %t.frontend.c11.c %S/Inputs/strings-check.c -o %t.frontend.c11.c.o2.exe
+# RUN: %t.frontend.c11.c.o2.exe
+# RUN: %circc translate --input=%t.cpp.cir --language=c17 --output=%t.frontend.c17.c
+# RUN: FileCheck %s --check-prefixes=CPP_OUT,CPP_OUT_COLD --match-full-lines --input-file=%t.frontend.c17.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 -DSTRINGS_EXPECT_SHARED %t.frontend.c17.c %S/Inputs/strings-check.c -o %t.frontend.c17.c.o0.exe
+# RUN: %t.frontend.c17.c.o0.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -DSTRINGS_EXPECT_SHARED %t.frontend.c17.c %S/Inputs/strings-check.c -o %t.frontend.c17.c.o2.exe
+# RUN: %t.frontend.c17.c.o2.exe
+# RUN: %circc translate --input=%t.cpp.cir --language=c23 --output=%t.frontend.c23.c
+# RUN: FileCheck %s --check-prefixes=CPP_OUT,CPP_OUT_MODERN --match-full-lines --input-file=%t.frontend.c23.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -DSTRINGS_EXPECT_SHARED %t.frontend.c23.c %S/Inputs/strings-check.c -o %t.frontend.c23.c.o2.exe
+# RUN: %t.frontend.c23.c.o2.exe
+# RUN: %circc translate --input=%t.cpp.cir --language=c++17 --output=%t.frontend.cpp17.cpp
+# RUN: FileCheck %s --check-prefixes=CPP_OUT,CPP_OUT_MODERN --match-full-lines --input-file=%t.frontend.cpp17.cpp
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 -DSTRINGS_EXPECT_SHARED %t.frontend.cpp17.cpp %S/Inputs/strings-check.c -o %t.frontend.cpp17.cpp.o0.exe
+# RUN: %t.frontend.cpp17.cpp.o0.exe
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 -DSTRINGS_EXPECT_SHARED %t.frontend.cpp17.cpp %S/Inputs/strings-check.c -o %t.frontend.cpp17.cpp.o2.exe
+# RUN: %t.frontend.cpp17.cpp.o2.exe
+# RUN: %circc translate --input=%t.cpp.cir --language=c++23 --output=%t.frontend.cpp23.cpp
+# RUN: FileCheck %s --check-prefixes=CPP_OUT,CPP_OUT_MODERN --match-full-lines --input-file=%t.frontend.cpp23.cpp
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 -DSTRINGS_EXPECT_SHARED %t.frontend.cpp23.cpp %S/Inputs/strings-check.c -o %t.frontend.cpp23.cpp.o2.exe
+# RUN: %t.frontend.cpp23.cpp.o2.exe
+# RUN: %clang_cir --target=x86_64-unknown-linux-gnu -std=c17 -O0 -fclangir -emit-cir %S/Inputs/strings-input.c -o %t.exact.cir
+# RUN: FileCheck %s --check-prefix=EXACT_CIR --match-full-lines --input-file=%t.exact.cir
+# RUN: %circc translate --input=%t.exact.cir --language=c11 --output=%t.exact.c11.c
+# RUN: FileCheck %s --check-prefixes=EXACT_OUT,EXACT_OUT_COLD --match-full-lines --input-file=%t.exact.c11.c
+# RUN: %clangxx -x c -std=c11 -pedantic-errors -Wno-strict-prototypes -O2 -DSTRINGS_EXACT_C %t.exact.c11.c %S/Inputs/strings-check.c -o %t.exact.c11.c.o2.exe
+# RUN: %t.exact.c11.c.o2.exe
+# RUN: %circc translate --input=%t.exact.cir --language=c17 --output=%t.exact.c17.c
+# RUN: FileCheck %s --check-prefixes=EXACT_OUT,EXACT_OUT_COLD --match-full-lines --input-file=%t.exact.c17.c
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O0 -DSTRINGS_EXACT_C %t.exact.c17.c %S/Inputs/strings-check.c -o %t.exact.c17.c.o0.exe
+# RUN: %t.exact.c17.c.o0.exe
+# RUN: %clangxx -x c -std=c17 -pedantic-errors -Wno-strict-prototypes -O2 -DSTRINGS_EXACT_C %t.exact.c17.c %S/Inputs/strings-check.c -o %t.exact.c17.c.o2.exe
+# RUN: %t.exact.c17.c.o2.exe
+# RUN: %circc translate --input=%t.exact.cir --language=c23 --output=%t.exact.c23.c
+# RUN: FileCheck %s --check-prefix=EXACT_OUT --match-full-lines --input-file=%t.exact.c23.c
+# RUN: %clangxx -x c -std=c23 -pedantic-errors -O2 -DSTRINGS_EXACT_C %t.exact.c23.c %S/Inputs/strings-check.c -o %t.exact.c23.c.o2.exe
+# RUN: %t.exact.c23.c.o2.exe
+# RUN: %circc translate --input=%t.exact.cir --language=c++17 --output=%t.exact.cpp17.cpp
+# RUN: FileCheck %s --check-prefix=EXACT_OUT --match-full-lines --input-file=%t.exact.cpp17.cpp
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O0 -DSTRINGS_EXACT_C %t.exact.cpp17.cpp %S/Inputs/strings-check.c -o %t.exact.cpp17.cpp.o0.exe
+# RUN: %t.exact.cpp17.cpp.o0.exe
+# RUN: %clangxx -x c++ -std=c++17 -pedantic-errors -O2 -DSTRINGS_EXACT_C %t.exact.cpp17.cpp %S/Inputs/strings-check.c -o %t.exact.cpp17.cpp.o2.exe
+# RUN: %t.exact.cpp17.cpp.o2.exe
+# RUN: %circc translate --input=%t.exact.cir --language=c++23 --output=%t.exact.cpp23.cpp
+# RUN: FileCheck %s --check-prefix=EXACT_OUT --match-full-lines --input-file=%t.exact.cpp23.cpp
+# RUN: %clangxx -x c++ -std=c++23 -pedantic-errors -O2 -DSTRINGS_EXACT_C %t.exact.cpp23.cpp %S/Inputs/strings-check.c -o %t.exact.cpp23.cpp.o2.exe
+# RUN: %t.exact.cpp23.cpp.o2.exe
+# Observed frontend CIR shape; only source-location payloads are intentionally wildcarded.
+# CIR-NOT: {{.}}
+# CIR: !s32i = !cir.int<s, 32>
+# CIR-NEXT: !s64i = !cir.int<s, 64>
+# CIR-NEXT: !s8i = !cir.int<s, 8>
+# CIR-NEXT: !u64i = !cir.int<u, 64>
+# CIR-NEXT: !u8i = !cir.int<u, 8>
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: module @{{.*}} attributes {cir.lang = #cir.lang<cxx>, cir.module_asm = [], cir.triple = "x86_64-unknown-linux-gnu", dlti.dl_spec = #dlti.dl_spec<!llvm.ptr<270> = dense<32> : vector<4xi64>, !llvm.ptr<271> = dense<32> : vector<4xi64>, !llvm.ptr<272> = dense<64> : vector<4xi64>, i64 = dense<64> : vector<2xi64>, i128 = dense<128> : vector<2xi64>, f80 = dense<128> : vector<2xi64>, !llvm.ptr = dense<64> : vector<4xi64>, i1 = dense<8> : vector<2xi64>, i8 = dense<8> : vector<2xi64>, i16 = dense<16> : vector<2xi64>, i32 = dense<32> : vector<2xi64>, f16 = dense<16> : vector<2xi64>, f64 = dense<64> : vector<2xi64>, f128 = dense<128> : vector<2xi64>, "dlti.endianness" = "little", "dlti.mangling_mode" = "e", "dlti.legal_int_widths" = array<i32: 8, 16, 32, 64>, "dlti.stack_alignment" = 128 : i64>} {
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_loop.cells = #cir.const_array<"A\00B" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 8> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_bounds.suffix = #cir.const_array<"Z" : !cir.array<!s8i x 1>, trailing_zeros> : !cir.array<!s8i x 257> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_bounds.nonmultiple = #cir.const_array<"abcdefghijklmnop" : !cir.array<!s8i x 16>, trailing_zeros> : !cir.array<!s8i x 17> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_bounds.aligned = #cir.const_array<"abcdefghijklmno" : !cir.array<!s8i x 15>, trailing_zeros> : !cir.array<!s8i x 16> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_bounds.natural = #cir.const_array<"abcdefghijklmn" : !cir.array<!s8i x 14>, trailing_zeros> : !cir.array<!s8i x 15> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.escaped = #cir.const_array<"\22\\\0A\09" : !cir.array<!s8i x 4>, trailing_zeros> : !cir.array<!s8i x 5> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.unsignedHigh = #cir.const_array<"\80\FF\C3\A9" : !cir.array<!u8i x 4>, trailing_zeros> : !cir.array<!u8i x 5> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.high = #cir.const_array<"\80\FF\C3\A9" : !cir.array<!s8i x 4>, trailing_zeros> : !cir.array<!s8i x 5> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.embedded = #cir.const_array<"A\00B" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 8> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.allnul = #cir.zero : !cir.array<!s8i x 4> loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_locals.empty = #cir.zero : !cir.array<!s8i x 1> loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @circc_string_0 = #cir.int<37> : !s32i {alignment = 4 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_s8 = #cir.const_array<"\80\FF\C3\A9" : !cir.array<!s8i x 4>, trailing_zeros> : !cir.array<!s8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_u8 = #cir.const_array<"\80\FF\C3\A9" : !cir.array<!u8i x 4>, trailing_zeros> : !cir.array<!u8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_mut = #cir.const_array<"A\00B" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 8> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global constant external dso_local @strings_global_empty = #cir.zero : !cir.array<!s8i x 1> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_allnul = #cir.zero : !cir.array<!s8i x 4> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_16 = #cir.const_array<"abcdefghijklmno" : !cir.array<!s8i x 15>, trailing_zeros> : !cir.array<!s8i x 16> {alignment = 16 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global external dso_local @strings_global_17 = #cir.const_array<"abcdefghijklmnop" : !cir.array<!s8i x 16>, trailing_zeros> : !cir.array<!s8i x 17> {alignment = 16 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" external @strings_external_s8 : !cir.array<!s8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" external @strings_external_u8 : !cir.array<!u8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"Q\00R" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.1" = #cir.zero : !cir.array<!s8i x 1> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.2" = #cir.zero : !cir.array<!s8i x 4> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.3" = #cir.const_array<"A\00B" : !cir.array<!s8i x 3>, trailing_zeros> : !cir.array<!s8i x 4> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.4" = #cir.const_array<"\80\FF\C3\A9" : !cir.array<!s8i x 4>, trailing_zeros> : !cir.array<!s8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.5" = #cir.const_array<"\22\\\0A\09" : !cir.array<!s8i x 4>, trailing_zeros> : !cir.array<!s8i x 5> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.global "private" constant cir_private dso_local @".str.6" = #cir.const_array<"abcdefghijklmnop" : !cir.array<!s8i x 16>, trailing_zeros> : !cir.array<!s8i x 17> {alignment = 1 : i64} loc({{.*}})
+# CIR-NEXT:   cir.func private @strings_probe_s8(!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:   cir.func private @strings_probe_u8(!cir.ptr<!u8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_locals(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "delta" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "empty" align(1) init : !cir.ptr<!cir.array<!s8i x 1>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.alloca "allnul" align(1) init : !cir.ptr<!cir.array<!s8i x 4>> loc({{.*}})
+# CIR-NEXT:     %4 = cir.alloca "embedded" align(1) init : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     %5 = cir.alloca "high" align(1) init : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %6 = cir.alloca "unsignedHigh" align(1) init : !cir.ptr<!cir.array<!u8i x 5>> loc({{.*}})
+# CIR-NEXT:     %7 = cir.alloca "escaped" align(1) init : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %8 = cir.get_global @__const.strings_locals.empty : !cir.ptr<!cir.array<!s8i x 1>> loc({{.*}})
+# CIR-NEXT:     cir.copy %8 to %2 : !cir.ptr<!cir.array<!s8i x 1>> loc({{.*}})
+# CIR-NEXT:     %9 = cir.get_global @__const.strings_locals.allnul : !cir.ptr<!cir.array<!s8i x 4>> loc({{.*}})
+# CIR-NEXT:     cir.copy %9 to %3 : !cir.ptr<!cir.array<!s8i x 4>> loc({{.*}})
+# CIR-NEXT:     %10 = cir.get_global @__const.strings_locals.embedded : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     cir.copy %10 to %4 : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     %11 = cir.get_global @__const.strings_locals.high : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     cir.copy %11 to %5 : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %12 = cir.get_global @__const.strings_locals.unsignedHigh : !cir.ptr<!cir.array<!u8i x 5>> loc({{.*}})
+# CIR-NEXT:     cir.copy %12 to %6 : !cir.ptr<!cir.array<!u8i x 5>> loc({{.*}})
+# CIR-NEXT:     %13 = cir.get_global @__const.strings_locals.escaped : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     cir.copy %13 to %7 : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %14 = cir.cast array_to_ptrdecay %2 : !cir.ptr<!cir.array<!s8i x 1>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %15 = cir.const #cir.int<1> : !u64i loc({{.*}})
+# CIR-NEXT:     %16 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     %17 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%14, %15, %16, %17) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %18 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s8i x 4>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %19 = cir.const #cir.int<4> : !u64i loc({{.*}})
+# CIR-NEXT:     %20 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     %21 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%18, %19, %20, %21) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %22 = cir.cast array_to_ptrdecay %4 : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %23 = cir.const #cir.int<8> : !u64i loc({{.*}})
+# CIR-NEXT:     %24 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT:     %25 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%22, %23, %24, %25) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %26 = cir.cast array_to_ptrdecay %5 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %27 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:     %29 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%26, %27, %28, %29) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %30 = cir.cast array_to_ptrdecay %6 : !cir.ptr<!cir.array<!u8i x 5>> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %31 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %32 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:     %33 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_u8(%30, %31, %32, %33) : (!cir.ptr<!u8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %34 = cir.cast array_to_ptrdecay %7 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %35 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %36 = cir.const #cir.int<5> : !s32i loc({{.*}})
+# CIR-NEXT:     %37 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%34, %35, %36, %37) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %38 = cir.const #cir.int<7> : !s8i loc({{.*}})
+# CIR-NEXT:     %39 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %40 = cir.get_element %5[%39 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(1) %38, %40 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %41 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %42 = cir.cast integral %41 : !s32i -> !s8i loc({{.*}})
+# CIR-NEXT:     %43 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:     %44 = cir.get_element %4[%43 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(1) %42, %44 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %45 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %46 = cir.get_element %5[%45 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %47 = cir.load align(1) %46 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %48 = cir.cast integral %47 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %49 = cir.const #cir.int<1> : !s64i loc({{.*}})
+# CIR-NEXT:     %50 = cir.get_element %5[%49 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %51 = cir.load align(1) %50 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %52 = cir.cast integral %51 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %53 = cir.add nsw %48, %52 : !s32i loc({{.*}})
+# CIR-NEXT:     %54 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %55 = cir.get_element %5[%54 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %56 = cir.load align(1) %55 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %57 = cir.cast integral %56 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %58 = cir.add nsw %53, %57 : !s32i loc({{.*}})
+# CIR-NEXT:     %59 = cir.const #cir.int<3> : !s64i loc({{.*}})
+# CIR-NEXT:     %60 = cir.get_element %5[%59 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %61 = cir.load align(1) %60 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %62 = cir.cast integral %61 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %63 = cir.add nsw %58, %62 : !s32i loc({{.*}})
+# CIR-NEXT:     %64 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %65 = cir.get_element %6[%64 : !s64i] : !cir.ptr<!cir.array<!u8i x 5>> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %66 = cir.load align(1) %65 : !cir.ptr<!u8i>, !u8i loc({{.*}})
+# CIR-NEXT:     %67 = cir.cast integral %66 : !u8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %68 = cir.add nsw %63, %67 : !s32i loc({{.*}})
+# CIR-NEXT:     %69 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %70 = cir.get_element %4[%69 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %71 = cir.load align(1) %70 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %72 = cir.cast integral %71 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %73 = cir.add nsw %68, %72 : !s32i loc({{.*}})
+# CIR-NEXT:     %74 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %75 = cir.get_element %4[%74 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %76 = cir.load align(1) %75 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %77 = cir.cast integral %76 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %78 = cir.add nsw %73, %77 : !s32i loc({{.*}})
+# CIR-NEXT:     %79 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:     %80 = cir.get_element %4[%79 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %81 = cir.load align(1) %80 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %82 = cir.cast integral %81 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %83 = cir.add nsw %78, %82 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %83, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %84 = cir.load %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %84 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_bounds() -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "natural" align(1) init : !cir.ptr<!cir.array<!s8i x 15>> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "aligned" align(16) init : !cir.ptr<!cir.array<!s8i x 16>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.alloca "nonmultiple" align(16) init : !cir.ptr<!cir.array<!s8i x 17>> loc({{.*}})
+# CIR-NEXT:     %4 = cir.alloca "suffix" align(16) init : !cir.ptr<!cir.array<!s8i x 257>> loc({{.*}})
+# CIR-NEXT:     %5 = cir.get_global @__const.strings_bounds.natural : !cir.ptr<!cir.array<!s8i x 15>> loc({{.*}})
+# CIR-NEXT:     cir.copy %5 to %1 : !cir.ptr<!cir.array<!s8i x 15>> loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_global @__const.strings_bounds.aligned : !cir.ptr<!cir.array<!s8i x 16>> loc({{.*}})
+# CIR-NEXT:     cir.copy %6 to %2 : !cir.ptr<!cir.array<!s8i x 16>> loc({{.*}})
+# CIR-NEXT:     %7 = cir.get_global @__const.strings_bounds.nonmultiple : !cir.ptr<!cir.array<!s8i x 17>> loc({{.*}})
+# CIR-NEXT:     cir.copy %7 to %3 : !cir.ptr<!cir.array<!s8i x 17>> loc({{.*}})
+# CIR-NEXT:     %8 = cir.get_global @__const.strings_bounds.suffix : !cir.ptr<!cir.array<!s8i x 257>> loc({{.*}})
+# CIR-NEXT:     cir.copy %8 to %4 : !cir.ptr<!cir.array<!s8i x 257>> loc({{.*}})
+# CIR-NEXT:     %9 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 15>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %10 = cir.const #cir.int<15> : !u64i loc({{.*}})
+# CIR-NEXT:     %11 = cir.const #cir.int<6> : !s32i loc({{.*}})
+# CIR-NEXT:     %12 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%9, %10, %11, %12) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %13 = cir.cast array_to_ptrdecay %2 : !cir.ptr<!cir.array<!s8i x 16>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %14 = cir.const #cir.int<16> : !u64i loc({{.*}})
+# CIR-NEXT:     %15 = cir.const #cir.int<7> : !s32i loc({{.*}})
+# CIR-NEXT:     %16 = cir.const #cir.int<16> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%13, %14, %15, %16) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %17 = cir.cast array_to_ptrdecay %3 : !cir.ptr<!cir.array<!s8i x 17>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %18 = cir.const #cir.int<17> : !u64i loc({{.*}})
+# CIR-NEXT:     %19 = cir.const #cir.int<8> : !s32i loc({{.*}})
+# CIR-NEXT:     %20 = cir.const #cir.int<16> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%17, %18, %19, %20) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %21 = cir.cast array_to_ptrdecay %4 : !cir.ptr<!cir.array<!s8i x 257>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %22 = cir.const #cir.int<257> : !u64i loc({{.*}})
+# CIR-NEXT:     %23 = cir.const #cir.int<9> : !s32i loc({{.*}})
+# CIR-NEXT:     %24 = cir.const #cir.int<16> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%21, %22, %23, %24) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %25 = cir.const #cir.int<9> : !s8i loc({{.*}})
+# CIR-NEXT:     %26 = cir.const #cir.int<256> : !s64i loc({{.*}})
+# CIR-NEXT:     %27 = cir.get_element %4[%26 : !s64i] : !cir.ptr<!cir.array<!s8i x 257>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(16) %25, %27 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<15> : !u64i loc({{.*}})
+# CIR-NEXT:     %29 = cir.const #cir.int<16> : !u64i loc({{.*}})
+# CIR-NEXT:     %30 = cir.add %28, %29 : !u64i loc({{.*}})
+# CIR-NEXT:     %31 = cir.const #cir.int<17> : !u64i loc({{.*}})
+# CIR-NEXT:     %32 = cir.add %30, %31 : !u64i loc({{.*}})
+# CIR-NEXT:     %33 = cir.cast integral %32 : !u64i -> !s32i loc({{.*}})
+# CIR-NEXT:     %34 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:     %35 = cir.get_element %4[%34 : !s64i] : !cir.ptr<!cir.array<!s8i x 257>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %36 = cir.load align(16) %35 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %37 = cir.cast integral %36 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %38 = cir.add nsw %33, %37 : !s32i loc({{.*}})
+# CIR-NEXT:     %39 = cir.const #cir.int<256> : !s64i loc({{.*}})
+# CIR-NEXT:     %40 = cir.get_element %4[%39 : !s64i] : !cir.ptr<!cir.array<!s8i x 257>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %41 = cir.load align(16) %40 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %42 = cir.cast integral %41 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %43 = cir.add nsw %38, %42 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %43, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %44 = cir.load %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %44 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_globals(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "delta" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.get_global @strings_external_s8 : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.cast array_to_ptrdecay %2 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %4 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %5 = cir.const #cir.int<10> : !s32i loc({{.*}})
+# CIR-NEXT:     %6 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%3, %4, %5, %6) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %7 = cir.get_global @strings_external_u8 : !cir.ptr<!cir.array<!u8i x 5>> loc({{.*}})
+# CIR-NEXT:     %8 = cir.cast array_to_ptrdecay %7 : !cir.ptr<!cir.array<!u8i x 5>> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %9 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %10 = cir.const #cir.int<10> : !s32i loc({{.*}})
+# CIR-NEXT:     %11 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_u8(%8, %9, %10, %11) : (!cir.ptr<!u8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %12 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:     %13 = cir.get_global @strings_global_mut : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     %14 = cir.get_element %13[%12 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %15 = cir.load align(1) %14 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %16 = cir.cast integral %15 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %17 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %18 = cir.add nsw %16, %17 : !s32i loc({{.*}})
+# CIR-NEXT:     %19 = cir.cast integral %18 : !s32i -> !s8i loc({{.*}})
+# CIR-NEXT:     %20 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:     %21 = cir.get_global @strings_global_mut : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     %22 = cir.get_element %21[%20 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store align(1) %19, %22 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %23 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:     %24 = cir.get_global @strings_global_mut : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:     %25 = cir.get_element %24[%23 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %26 = cir.load align(1) %25 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %27 = cir.cast integral %26 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:     %29 = cir.get_global @strings_external_s8 : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %30 = cir.get_element %29[%28 : !s64i] : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %31 = cir.load align(1) %30 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:     %32 = cir.cast integral %31 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %33 = cir.add nsw %27, %32 : !s32i loc({{.*}})
+# CIR-NEXT:     %34 = cir.const #cir.int<3> : !s64i loc({{.*}})
+# CIR-NEXT:     %35 = cir.get_global @strings_external_u8 : !cir.ptr<!cir.array<!u8i x 5>> loc({{.*}})
+# CIR-NEXT:     %36 = cir.get_element %35[%34 : !s64i] : !cir.ptr<!cir.array<!u8i x 5>> -> !cir.ptr<!u8i> loc({{.*}})
+# CIR-NEXT:     %37 = cir.load align(1) %36 : !cir.ptr<!u8i>, !u8i loc({{.*}})
+# CIR-NEXT:     %38 = cir.cast integral %37 : !u8i -> !s32i loc({{.*}})
+# CIR-NEXT:     %39 = cir.add nsw %33, %38 : !s32i loc({{.*}})
+# CIR-NEXT:     %40 = cir.get_global @circc_string_0 : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %41 = cir.load align(4) %40 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     %42 = cir.add nsw %39, %41 : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %42, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %43 = cir.load %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %43 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_loop(%arg0: !s32i {llvm.noundef} loc({{.*}})) -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "rounds" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.alloca "total" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.store %arg0, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %3, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.scope {
+# CIR-NEXT:       %6 = cir.alloca "round" align(4) init : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:       %7 = cir.const #cir.int<0> : !s32i loc({{.*}})
+# CIR-NEXT:       cir.store align(4) %7, %6 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:       cir.for : cond {
+# CIR-NEXT:         %8 = cir.load align(4) %6 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:         %9 = cir.load align(4) %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:         %10 = cir.cmp lt %8, %9 : !s32i loc({{.*}})
+# CIR-NEXT:         cir.condition(%10) loc({{.*}})
+# CIR-NEXT:       } body {
+# CIR-NEXT:         cir.scope {
+# CIR-NEXT:           %8 = cir.alloca "cells" align(1) init : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:           %9 = cir.get_global @__const.strings_loop.cells : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:           cir.copy %9 to %8 : !cir.ptr<!cir.array<!s8i x 8>> loc({{.*}})
+# CIR-NEXT:           %10 = cir.cast array_to_ptrdecay %8 : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           %11 = cir.const #cir.int<8> : !u64i loc({{.*}})
+# CIR-NEXT:           %12 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# CIR-NEXT:           %13 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:           cir.call @strings_probe_s8(%10, %11, %12, %13) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:           %14 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:           %15 = cir.get_element %8[%14 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           %16 = cir.load align(1) %15 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:           %17 = cir.cast integral %16 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:           %18 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# CIR-NEXT:           %19 = cir.get_element %8[%18 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           %20 = cir.load align(1) %19 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:           %21 = cir.cast integral %20 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:           %22 = cir.add nsw %17, %21 : !s32i loc({{.*}})
+# CIR-NEXT:           %23 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:           %24 = cir.get_element %8[%23 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           %25 = cir.load align(1) %24 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# CIR-NEXT:           %26 = cir.cast integral %25 : !s8i -> !s32i loc({{.*}})
+# CIR-NEXT:           %27 = cir.add nsw %22, %26 : !s32i loc({{.*}})
+# CIR-NEXT:           %28 = cir.load align(4) %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:           %29 = cir.add nsw %28, %27 : !s32i loc({{.*}})
+# CIR-NEXT:           cir.store align(4) %29, %2 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:           %30 = cir.const #cir.int<99> : !s8i loc({{.*}})
+# CIR-NEXT:           %31 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# CIR-NEXT:           %32 = cir.get_element %8[%31 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           cir.store align(1) %30, %32 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           %33 = cir.const #cir.int<77> : !s8i loc({{.*}})
+# CIR-NEXT:           %34 = cir.const #cir.int<7> : !s64i loc({{.*}})
+# CIR-NEXT:           %35 = cir.get_element %8[%34 : !s64i] : !cir.ptr<!cir.array<!s8i x 8>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:           cir.store align(1) %33, %35 : !s8i, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:         } loc({{.*}})
+# CIR-NEXT:         cir.yield loc({{.*}})
+# CIR-NEXT:       } step {
+# CIR-NEXT:         %8 = cir.load align(4) %6 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:         %9 = cir.inc nsw %8 : !s32i loc({{.*}})
+# CIR-NEXT:         cir.store align(4) %9, %6 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:         cir.yield loc({{.*}})
+# CIR-NEXT:       } loc({{.*}})
+# CIR-NEXT:     } loc({{.*}})
+# CIR-NEXT:     %4 = cir.load align(4) %2 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %4, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %5 = cir.load %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %5 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_literal_a() -> !cir.ptr<!s8i> attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(8) : !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.get_global @".str" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %2 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store %2, %0 : !cir.ptr<!s8i>, !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!s8i>>, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.return %3 : !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_literal_b() -> !cir.ptr<!s8i> attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(8) : !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.get_global @".str" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %2 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store %2, %0 : !cir.ptr<!s8i>, !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!s8i>>, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.return %3 : !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_literal_other() -> !cir.ptr<!s8i> attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(8) : !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %1 = cir.get_global @".str" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %2 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.store %2, %0 : !cir.ptr<!s8i>, !cir.ptr<!cir.ptr<!s8i>> loc({{.*}})
+# CIR-NEXT:     %3 = cir.load %0 : !cir.ptr<!cir.ptr<!s8i>>, !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     cir.return %3 : !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_literals() -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.get_global @".str.1" : !cir.ptr<!cir.array<!s8i x 1>> loc({{.*}})
+# CIR-NEXT:     %2 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 1>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %3 = cir.const #cir.int<1> : !u64i loc({{.*}})
+# CIR-NEXT:     %4 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     %5 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%2, %3, %4, %5) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %6 = cir.get_global @".str.2" : !cir.ptr<!cir.array<!s8i x 4>> loc({{.*}})
+# CIR-NEXT:     %7 = cir.cast array_to_ptrdecay %6 : !cir.ptr<!cir.array<!s8i x 4>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %8 = cir.const #cir.int<4> : !u64i loc({{.*}})
+# CIR-NEXT:     %9 = cir.const #cir.int<2> : !s32i loc({{.*}})
+# CIR-NEXT:     %10 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%7, %8, %9, %10) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %11 = cir.get_global @".str.3" : !cir.ptr<!cir.array<!s8i x 4>> loc({{.*}})
+# CIR-NEXT:     %12 = cir.cast array_to_ptrdecay %11 : !cir.ptr<!cir.array<!s8i x 4>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %13 = cir.const #cir.int<4> : !u64i loc({{.*}})
+# CIR-NEXT:     %14 = cir.const #cir.int<11> : !s32i loc({{.*}})
+# CIR-NEXT:     %15 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%12, %13, %14, %15) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %16 = cir.get_global @".str.4" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %17 = cir.cast array_to_ptrdecay %16 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %18 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %19 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:     %20 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%17, %18, %19, %20) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %21 = cir.get_global @".str.5" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %22 = cir.cast array_to_ptrdecay %21 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %23 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %24 = cir.const #cir.int<5> : !s32i loc({{.*}})
+# CIR-NEXT:     %25 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%22, %23, %24, %25) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %26 = cir.get_global @".str.6" : !cir.ptr<!cir.array<!s8i x 17>> loc({{.*}})
+# CIR-NEXT:     %27 = cir.cast array_to_ptrdecay %26 : !cir.ptr<!cir.array<!s8i x 17>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %28 = cir.const #cir.int<17> : !u64i loc({{.*}})
+# CIR-NEXT:     %29 = cir.const #cir.int<8> : !s32i loc({{.*}})
+# CIR-NEXT:     %30 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%27, %28, %29, %30) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %31 = cir.get_global @".str" : !cir.ptr<!cir.array<!s8i x 5>> loc({{.*}})
+# CIR-NEXT:     %32 = cir.cast array_to_ptrdecay %31 : !cir.ptr<!cir.array<!s8i x 5>> -> !cir.ptr<!s8i> loc({{.*}})
+# CIR-NEXT:     %33 = cir.const #cir.int<5> : !u64i loc({{.*}})
+# CIR-NEXT:     %34 = cir.const #cir.int<12> : !s32i loc({{.*}})
+# CIR-NEXT:     %35 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.call @strings_probe_s8(%32, %33, %34, %35) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# CIR-NEXT:     %36 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store %36, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %37 = cir.load %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:     cir.return %37 : !s32i loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT:   cir.func no_inline dso_local @strings_evaluated() -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic"} {
+# CIR-NEXT:     %0 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %1 = cir.alloca "byte" align(4) init const : !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     %2 = cir.const #cir.int<195> : !s32i loc({{.*}})
+# CIR-NEXT:     cir.store align(4) %2, %1 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:     cir.scope {
+# CIR-NEXT:       %3 = cir.load align(4) %1 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:       %4 = cir.const #cir.int<4> : !s32i loc({{.*}})
+# CIR-NEXT:       %5 = cir.add nsw %3, %4 : !s32i loc({{.*}})
+# CIR-NEXT:       cir.store %5, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# CIR-NEXT:       %6 = cir.load %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# CIR-NEXT:       cir.return %6 : !s32i loc({{.*}})
+# CIR-NEXT:     } loc({{.*}})
+# CIR-NEXT:     cir.trap loc({{.*}})
+# CIR-NEXT:   } loc({{.*}})
+# CIR-NEXT: } loc({{.*}})
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NEXT: {{^#loc.*$}}
+# CIR-NOT: {{.}}
+# Observed translated frontend output; C11/C17 and C23/C++ use separate observed alignment spellings.
+# CPP_OUT-NOT: {{.}}
+# CPP_OUT: #include <stdint.h>
+# CPP_OUT_COLD-NEXT: #include <stdbool.h>
+# CPP_OUT-NEXT: struct circc_array_storage_i8_16 {
+# CPP_OUT_COLD-NEXT:   _Alignas(16)
+# CPP_OUT_MODERN-NEXT:   alignas(16)
+# CPP_OUT-NEXT:   int8_t circc_array_elements[16];
+# CPP_OUT-NEXT: };
+# CPP_OUT-NEXT: struct circc_array_storage_i8_17 {
+# CPP_OUT_COLD-NEXT:   _Alignas(16)
+# CPP_OUT_MODERN-NEXT:   alignas(16)
+# CPP_OUT-NEXT:   int8_t circc_array_elements[17];
+# CPP_OUT-NEXT: };
+# CPP_OUT-NEXT: struct circc_array_storage_i8_257 {
+# CPP_OUT_COLD-NEXT:   _Alignas(16)
+# CPP_OUT_MODERN-NEXT:   alignas(16)
+# CPP_OUT-NEXT:   int8_t circc_array_elements[257];
+# CPP_OUT-NEXT: };
+# CPP_OUT-NEXT: int32_t circc_string_0 = 37;
+# CPP_OUT-NEXT: int8_t strings_global_s8[5] = {-128, -1, -61, -87};
+# CPP_OUT-NEXT: uint8_t strings_global_u8[5] = {128, 255, 195, 169};
+# CPP_OUT-NEXT: int8_t strings_global_mut[8] = {65, 0, 66};
+# CPP_OUT-NEXT: extern const int8_t strings_global_empty[1] = {0};
+# CPP_OUT-NEXT: int8_t strings_global_allnul[4] = {0};
+# CPP_OUT_COLD-NEXT: _Alignas(16)
+# CPP_OUT_MODERN-NEXT: alignas(16)
+# CPP_OUT-NEXT: int8_t strings_global_16[16] = {97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111};
+# CPP_OUT_COLD-NEXT: _Alignas(16)
+# CPP_OUT_MODERN-NEXT: alignas(16)
+# CPP_OUT-NEXT: int8_t strings_global_17[17] = {97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112};
+# CPP_OUT-NEXT: extern int8_t strings_external_s8[5];
+# CPP_OUT-NEXT: extern uint8_t strings_external_u8[5];
+# CPP_OUT-NEXT: static const int8_t circc_string_1[5] = {81, 0, 82};
+# CPP_OUT-NEXT: static const int8_t circc_string_2[1] = {0};
+# CPP_OUT-NEXT: static const int8_t circc_string_3[4] = {0};
+# CPP_OUT-NEXT: static const int8_t circc_string_4[4] = {65, 0, 66};
+# CPP_OUT-NEXT: static const int8_t circc_string_5[5] = {-128, -1, -61, -87};
+# CPP_OUT-NEXT: static const int8_t circc_string_6[5] = {34, 92, 10, 9};
+# CPP_OUT-NEXT: static const int8_t circc_string_7[17] = {97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112};
+# CPP_OUT-NEXT: void strings_probe_s8(int8_t*, uint64_t, int32_t, int32_t);
+# CPP_OUT-NEXT: void strings_probe_u8(uint8_t*, uint64_t, int32_t, int32_t);
+# CPP_OUT-NEXT: int32_t strings_locals(int32_t v1) {
+# CPP_OUT-NEXT:   int32_t v2;
+# CPP_OUT-NEXT:   int32_t* v3;
+# CPP_OUT-NEXT:   int32_t v4;
+# CPP_OUT-NEXT:   int32_t* v5;
+# CPP_OUT-NEXT:   int8_t v6[1];
+# CPP_OUT-NEXT:   int8_t v7[4];
+# CPP_OUT-NEXT:   int8_t v8[8];
+# CPP_OUT-NEXT:   int8_t v9[5];
+# CPP_OUT-NEXT:   uint8_t v10[5];
+# CPP_OUT-NEXT:   int8_t v11[5];
+# CPP_OUT-NEXT:   int8_t* v12;
+# CPP_OUT-NEXT:   int8_t v13;
+# CPP_OUT-NEXT:   uint64_t v14;
+# CPP_OUT-NEXT:   uint64_t v15;
+# CPP_OUT-NEXT:   uint64_t v16;
+# CPP_OUT-NEXT:   int8_t* v17;
+# CPP_OUT-NEXT:   int8_t* v18;
+# CPP_OUT-NEXT:   int8_t v19;
+# CPP_OUT-NEXT:   uint64_t v20;
+# CPP_OUT-NEXT:   uint64_t v21;
+# CPP_OUT-NEXT:   uint64_t v22;
+# CPP_OUT-NEXT:   int8_t* v23;
+# CPP_OUT-NEXT:   uint64_t v24;
+# CPP_OUT-NEXT:   uint64_t v25;
+# CPP_OUT-NEXT:   uint64_t v26;
+# CPP_OUT-NEXT:   int8_t* v27;
+# CPP_OUT-NEXT:   uint64_t v28;
+# CPP_OUT-NEXT:   uint64_t v29;
+# CPP_OUT-NEXT:   uint64_t v30;
+# CPP_OUT-NEXT:   int8_t* v31;
+# CPP_OUT-NEXT:   uint64_t v32;
+# CPP_OUT-NEXT:   uint64_t v33;
+# CPP_OUT-NEXT:   uint64_t v34;
+# CPP_OUT-NEXT:   int8_t* v35;
+# CPP_OUT-NEXT:   int8_t* v36;
+# CPP_OUT-NEXT:   uint64_t v37;
+# CPP_OUT-NEXT:   int8_t v38;
+# CPP_OUT-NEXT:   uint64_t v39;
+# CPP_OUT-NEXT:   uint64_t v40;
+# CPP_OUT-NEXT:   int8_t* v41;
+# CPP_OUT-NEXT:   uint64_t v42;
+# CPP_OUT-NEXT:   int8_t v43;
+# CPP_OUT-NEXT:   uint64_t v44;
+# CPP_OUT-NEXT:   uint64_t v45;
+# CPP_OUT-NEXT:   int8_t* v46;
+# CPP_OUT-NEXT:   uint64_t v47;
+# CPP_OUT-NEXT:   int8_t v48;
+# CPP_OUT-NEXT:   uint64_t v49;
+# CPP_OUT-NEXT:   uint64_t v50;
+# CPP_OUT-NEXT:   int8_t* v51;
+# CPP_OUT-NEXT:   int8_t v52;
+# CPP_OUT-NEXT:   uint64_t v53;
+# CPP_OUT-NEXT:   uint64_t* v54;
+# CPP_OUT-NEXT:   uint64_t v55;
+# CPP_OUT-NEXT:   uint64_t v56;
+# CPP_OUT-NEXT:   uint64_t v57;
+# CPP_OUT-NEXT:   uint64_t v58;
+# CPP_OUT-NEXT:   bool v59;
+# CPP_OUT-NEXT:   uint64_t v60;
+# CPP_OUT-NEXT:   uint64_t v61;
+# CPP_OUT-NEXT:   uint64_t v62;
+# CPP_OUT-NEXT:   int8_t* v63;
+# CPP_OUT-NEXT:   uint64_t v64;
+# CPP_OUT-NEXT:   uint64_t v65;
+# CPP_OUT-NEXT:   int8_t* v66;
+# CPP_OUT-NEXT:   uint64_t v67;
+# CPP_OUT-NEXT:   int8_t v68;
+# CPP_OUT-NEXT:   uint64_t v69;
+# CPP_OUT-NEXT:   uint64_t v70;
+# CPP_OUT-NEXT:   int8_t* v71;
+# CPP_OUT-NEXT:   uint64_t v72;
+# CPP_OUT-NEXT:   int8_t v73;
+# CPP_OUT-NEXT:   uint64_t v74;
+# CPP_OUT-NEXT:   uint64_t v75;
+# CPP_OUT-NEXT:   int8_t* v76;
+# CPP_OUT-NEXT:   uint64_t v77;
+# CPP_OUT-NEXT:   int8_t v78;
+# CPP_OUT-NEXT:   uint64_t v79;
+# CPP_OUT-NEXT:   uint64_t v80;
+# CPP_OUT-NEXT:   int8_t* v81;
+# CPP_OUT-NEXT:   uint64_t v82;
+# CPP_OUT-NEXT:   int8_t v83;
+# CPP_OUT-NEXT:   uint64_t v84;
+# CPP_OUT-NEXT:   uint64_t v85;
+# CPP_OUT-NEXT:   int8_t* v86;
+# CPP_OUT-NEXT:   int8_t v87;
+# CPP_OUT-NEXT:   uint64_t v88;
+# CPP_OUT-NEXT:   uint64_t v89;
+# CPP_OUT-NEXT:   uint64_t v90;
+# CPP_OUT-NEXT:   int8_t* v91;
+# CPP_OUT-NEXT:   uint8_t* v92;
+# CPP_OUT-NEXT:   uint64_t v93;
+# CPP_OUT-NEXT:   uint8_t v94;
+# CPP_OUT-NEXT:   uint64_t v95;
+# CPP_OUT-NEXT:   uint64_t v96;
+# CPP_OUT-NEXT:   uint8_t* v97;
+# CPP_OUT-NEXT:   uint64_t v98;
+# CPP_OUT-NEXT:   uint8_t v99;
+# CPP_OUT-NEXT:   uint64_t v100;
+# CPP_OUT-NEXT:   uint64_t v101;
+# CPP_OUT-NEXT:   uint8_t* v102;
+# CPP_OUT-NEXT:   uint64_t v103;
+# CPP_OUT-NEXT:   uint8_t v104;
+# CPP_OUT-NEXT:   uint64_t v105;
+# CPP_OUT-NEXT:   uint64_t v106;
+# CPP_OUT-NEXT:   uint8_t* v107;
+# CPP_OUT-NEXT:   uint64_t v108;
+# CPP_OUT-NEXT:   uint8_t v109;
+# CPP_OUT-NEXT:   uint64_t v110;
+# CPP_OUT-NEXT:   uint64_t v111;
+# CPP_OUT-NEXT:   uint8_t* v112;
+# CPP_OUT-NEXT:   uint8_t v113;
+# CPP_OUT-NEXT:   uint64_t v114;
+# CPP_OUT-NEXT:   uint64_t v115;
+# CPP_OUT-NEXT:   uint64_t v116;
+# CPP_OUT-NEXT:   uint8_t* v117;
+# CPP_OUT-NEXT:   int8_t* v118;
+# CPP_OUT-NEXT:   uint64_t v119;
+# CPP_OUT-NEXT:   int8_t v120;
+# CPP_OUT-NEXT:   uint64_t v121;
+# CPP_OUT-NEXT:   uint64_t v122;
+# CPP_OUT-NEXT:   int8_t* v123;
+# CPP_OUT-NEXT:   uint64_t v124;
+# CPP_OUT-NEXT:   int8_t v125;
+# CPP_OUT-NEXT:   uint64_t v126;
+# CPP_OUT-NEXT:   uint64_t v127;
+# CPP_OUT-NEXT:   int8_t* v128;
+# CPP_OUT-NEXT:   uint64_t v129;
+# CPP_OUT-NEXT:   int8_t v130;
+# CPP_OUT-NEXT:   uint64_t v131;
+# CPP_OUT-NEXT:   uint64_t v132;
+# CPP_OUT-NEXT:   int8_t* v133;
+# CPP_OUT-NEXT:   uint64_t v134;
+# CPP_OUT-NEXT:   int8_t v135;
+# CPP_OUT-NEXT:   uint64_t v136;
+# CPP_OUT-NEXT:   uint64_t v137;
+# CPP_OUT-NEXT:   int8_t* v138;
+# CPP_OUT-NEXT:   int8_t v139;
+# CPP_OUT-NEXT:   uint64_t v140;
+# CPP_OUT-NEXT:   uint64_t v141;
+# CPP_OUT-NEXT:   uint64_t v142;
+# CPP_OUT-NEXT:   int8_t* v143;
+# CPP_OUT-NEXT:   int8_t* v144;
+# CPP_OUT-NEXT:   uint64_t v145;
+# CPP_OUT-NEXT:   int32_t v146;
+# CPP_OUT-NEXT:   int32_t v147;
+# CPP_OUT-NEXT:   int8_t* v148;
+# CPP_OUT-NEXT:   uint64_t v149;
+# CPP_OUT-NEXT:   int32_t v150;
+# CPP_OUT-NEXT:   int32_t v151;
+# CPP_OUT-NEXT:   int8_t* v152;
+# CPP_OUT-NEXT:   uint64_t v153;
+# CPP_OUT-NEXT:   int32_t v154;
+# CPP_OUT-NEXT:   int32_t v155;
+# CPP_OUT-NEXT:   int8_t* v156;
+# CPP_OUT-NEXT:   uint64_t v157;
+# CPP_OUT-NEXT:   int32_t v158;
+# CPP_OUT-NEXT:   int32_t v159;
+# CPP_OUT-NEXT:   uint8_t* v160;
+# CPP_OUT-NEXT:   uint64_t v161;
+# CPP_OUT-NEXT:   int32_t v162;
+# CPP_OUT-NEXT:   int32_t v163;
+# CPP_OUT-NEXT:   int8_t* v164;
+# CPP_OUT-NEXT:   uint64_t v165;
+# CPP_OUT-NEXT:   int32_t v166;
+# CPP_OUT-NEXT:   int32_t v167;
+# CPP_OUT-NEXT:   int8_t v168;
+# CPP_OUT-NEXT:   int64_t v169;
+# CPP_OUT-NEXT:   int8_t* v170;
+# CPP_OUT-NEXT:   uint64_t v171;
+# CPP_OUT-NEXT:   uint64_t v172;
+# CPP_OUT-NEXT:   uint64_t v173;
+# CPP_OUT-NEXT:   int8_t* v174;
+# CPP_OUT-NEXT:   int32_t v175;
+# CPP_OUT-NEXT:   uint8_t v176;
+# CPP_OUT-NEXT:   int8_t v177;
+# CPP_OUT-NEXT:   int64_t v178;
+# CPP_OUT-NEXT:   int8_t* v179;
+# CPP_OUT-NEXT:   uint64_t v180;
+# CPP_OUT-NEXT:   uint64_t v181;
+# CPP_OUT-NEXT:   uint64_t v182;
+# CPP_OUT-NEXT:   int8_t* v183;
+# CPP_OUT-NEXT:   int64_t v184;
+# CPP_OUT-NEXT:   int8_t* v185;
+# CPP_OUT-NEXT:   uint64_t v186;
+# CPP_OUT-NEXT:   uint64_t v187;
+# CPP_OUT-NEXT:   uint64_t v188;
+# CPP_OUT-NEXT:   int8_t* v189;
+# CPP_OUT-NEXT:   int8_t v190;
+# CPP_OUT-NEXT:   uint32_t v191;
+# CPP_OUT-NEXT:   int32_t v192;
+# CPP_OUT-NEXT:   int64_t v193;
+# CPP_OUT-NEXT:   int8_t* v194;
+# CPP_OUT-NEXT:   uint64_t v195;
+# CPP_OUT-NEXT:   uint64_t v196;
+# CPP_OUT-NEXT:   uint64_t v197;
+# CPP_OUT-NEXT:   int8_t* v198;
+# CPP_OUT-NEXT:   int8_t v199;
+# CPP_OUT-NEXT:   uint32_t v200;
+# CPP_OUT-NEXT:   int32_t v201;
+# CPP_OUT-NEXT:   uint32_t v202;
+# CPP_OUT-NEXT:   uint32_t v203;
+# CPP_OUT-NEXT:   uint32_t v204;
+# CPP_OUT-NEXT:   int32_t v205;
+# CPP_OUT-NEXT:   int64_t v206;
+# CPP_OUT-NEXT:   int8_t* v207;
+# CPP_OUT-NEXT:   uint64_t v208;
+# CPP_OUT-NEXT:   uint64_t v209;
+# CPP_OUT-NEXT:   uint64_t v210;
+# CPP_OUT-NEXT:   int8_t* v211;
+# CPP_OUT-NEXT:   int8_t v212;
+# CPP_OUT-NEXT:   uint32_t v213;
+# CPP_OUT-NEXT:   int32_t v214;
+# CPP_OUT-NEXT:   uint32_t v215;
+# CPP_OUT-NEXT:   uint32_t v216;
+# CPP_OUT-NEXT:   uint32_t v217;
+# CPP_OUT-NEXT:   int32_t v218;
+# CPP_OUT-NEXT:   int64_t v219;
+# CPP_OUT-NEXT:   int8_t* v220;
+# CPP_OUT-NEXT:   uint64_t v221;
+# CPP_OUT-NEXT:   uint64_t v222;
+# CPP_OUT-NEXT:   uint64_t v223;
+# CPP_OUT-NEXT:   int8_t* v224;
+# CPP_OUT-NEXT:   int8_t v225;
+# CPP_OUT-NEXT:   uint32_t v226;
+# CPP_OUT-NEXT:   int32_t v227;
+# CPP_OUT-NEXT:   uint32_t v228;
+# CPP_OUT-NEXT:   uint32_t v229;
+# CPP_OUT-NEXT:   uint32_t v230;
+# CPP_OUT-NEXT:   int32_t v231;
+# CPP_OUT-NEXT:   int64_t v232;
+# CPP_OUT-NEXT:   uint8_t* v233;
+# CPP_OUT-NEXT:   uint64_t v234;
+# CPP_OUT-NEXT:   uint64_t v235;
+# CPP_OUT-NEXT:   uint64_t v236;
+# CPP_OUT-NEXT:   uint8_t* v237;
+# CPP_OUT-NEXT:   uint8_t v238;
+# CPP_OUT-NEXT:   uint32_t v239;
+# CPP_OUT-NEXT:   int32_t v240;
+# CPP_OUT-NEXT:   uint32_t v241;
+# CPP_OUT-NEXT:   uint32_t v242;
+# CPP_OUT-NEXT:   uint32_t v243;
+# CPP_OUT-NEXT:   int32_t v244;
+# CPP_OUT-NEXT:   int64_t v245;
+# CPP_OUT-NEXT:   int8_t* v246;
+# CPP_OUT-NEXT:   uint64_t v247;
+# CPP_OUT-NEXT:   uint64_t v248;
+# CPP_OUT-NEXT:   uint64_t v249;
+# CPP_OUT-NEXT:   int8_t* v250;
+# CPP_OUT-NEXT:   int8_t v251;
+# CPP_OUT-NEXT:   uint32_t v252;
+# CPP_OUT-NEXT:   int32_t v253;
+# CPP_OUT-NEXT:   uint32_t v254;
+# CPP_OUT-NEXT:   uint32_t v255;
+# CPP_OUT-NEXT:   uint32_t v256;
+# CPP_OUT-NEXT:   int32_t v257;
+# CPP_OUT-NEXT:   int64_t v258;
+# CPP_OUT-NEXT:   int8_t* v259;
+# CPP_OUT-NEXT:   uint64_t v260;
+# CPP_OUT-NEXT:   uint64_t v261;
+# CPP_OUT-NEXT:   uint64_t v262;
+# CPP_OUT-NEXT:   int8_t* v263;
+# CPP_OUT-NEXT:   int8_t v264;
+# CPP_OUT-NEXT:   uint32_t v265;
+# CPP_OUT-NEXT:   int32_t v266;
+# CPP_OUT-NEXT:   uint32_t v267;
+# CPP_OUT-NEXT:   uint32_t v268;
+# CPP_OUT-NEXT:   uint32_t v269;
+# CPP_OUT-NEXT:   int32_t v270;
+# CPP_OUT-NEXT:   int64_t v271;
+# CPP_OUT-NEXT:   int8_t* v272;
+# CPP_OUT-NEXT:   uint64_t v273;
+# CPP_OUT-NEXT:   uint64_t v274;
+# CPP_OUT-NEXT:   uint64_t v275;
+# CPP_OUT-NEXT:   int8_t* v276;
+# CPP_OUT-NEXT:   int8_t v277;
+# CPP_OUT-NEXT:   uint32_t v278;
+# CPP_OUT-NEXT:   int32_t v279;
+# CPP_OUT-NEXT:   uint32_t v280;
+# CPP_OUT-NEXT:   uint32_t v281;
+# CPP_OUT-NEXT:   uint32_t v282;
+# CPP_OUT-NEXT:   int32_t v283;
+# CPP_OUT-NEXT:   int32_t v284;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v3 = &v2;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v5 = &v4;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = v1;
+# CPP_OUT-NEXT:   v12 = (int8_t*) v6;
+# CPP_OUT-NEXT:   v13 = 0;
+# CPP_OUT-NEXT:   v14 = 0;
+# CPP_OUT-NEXT:   v15 = (uint64_t) v12;
+# CPP_OUT-NEXT:   v16 = v15 + v14;
+# CPP_OUT-NEXT:   v17 = (int8_t*) v16;
+# CPP_OUT-NEXT:   *v17 = v13;
+# CPP_OUT-NEXT:   v18 = (int8_t*) v7;
+# CPP_OUT-NEXT:   v19 = 0;
+# CPP_OUT-NEXT:   v20 = 0;
+# CPP_OUT-NEXT:   v21 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v22 = v21 + v20;
+# CPP_OUT-NEXT:   v23 = (int8_t*) v22;
+# CPP_OUT-NEXT:   *v23 = v19;
+# CPP_OUT-NEXT:   v24 = 1;
+# CPP_OUT-NEXT:   v25 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v26 = v25 + v24;
+# CPP_OUT-NEXT:   v27 = (int8_t*) v26;
+# CPP_OUT-NEXT:   *v27 = v19;
+# CPP_OUT-NEXT:   v28 = 2;
+# CPP_OUT-NEXT:   v29 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v30 = v29 + v28;
+# CPP_OUT-NEXT:   v31 = (int8_t*) v30;
+# CPP_OUT-NEXT:   *v31 = v19;
+# CPP_OUT-NEXT:   v32 = 3;
+# CPP_OUT-NEXT:   v33 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v34 = v33 + v32;
+# CPP_OUT-NEXT:   v35 = (int8_t*) v34;
+# CPP_OUT-NEXT:   *v35 = v19;
+# CPP_OUT-NEXT:   v36 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v37 = 0;
+# CPP_OUT-NEXT:   v38 = 65;
+# CPP_OUT-NEXT:   v39 = (uint64_t) v36;
+# CPP_OUT-NEXT:   v40 = v39 + v37;
+# CPP_OUT-NEXT:   v41 = (int8_t*) v40;
+# CPP_OUT-NEXT:   *v41 = v38;
+# CPP_OUT-NEXT:   v42 = 1;
+# CPP_OUT-NEXT:   v43 = 0;
+# CPP_OUT-NEXT:   v44 = (uint64_t) v36;
+# CPP_OUT-NEXT:   v45 = v44 + v42;
+# CPP_OUT-NEXT:   v46 = (int8_t*) v45;
+# CPP_OUT-NEXT:   *v46 = v43;
+# CPP_OUT-NEXT:   v47 = 2;
+# CPP_OUT-NEXT:   v48 = 66;
+# CPP_OUT-NEXT:   v49 = (uint64_t) v36;
+# CPP_OUT-NEXT:   v50 = v49 + v47;
+# CPP_OUT-NEXT:   v51 = (int8_t*) v50;
+# CPP_OUT-NEXT:   *v51 = v48;
+# CPP_OUT-NEXT:   v52 = 0;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v54 = &v53;
+# CPP_OUT-NEXT:   v55 = 3;
+# CPP_OUT-NEXT:   v56 = 8;
+# CPP_OUT-NEXT:   v57 = 1;
+# CPP_OUT-NEXT:   v53 = v55;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label2:
+# CPP_OUT-NEXT:   v58 = v53;
+# CPP_OUT-NEXT:   v59 = v58 < v56;
+# CPP_OUT-NEXT:   if (v59) {
+# CPP_OUT-NEXT:     goto label3;
+# CPP_OUT-NEXT:   } else {
+# CPP_OUT-NEXT:     goto label5;
+# CPP_OUT-NEXT:   }
+# CPP_OUT-NEXT: label3:
+# CPP_OUT-NEXT:   v60 = v53;
+# CPP_OUT-NEXT:   v61 = (uint64_t) v36;
+# CPP_OUT-NEXT:   v62 = v61 + v60;
+# CPP_OUT-NEXT:   v63 = (int8_t*) v62;
+# CPP_OUT-NEXT:   *v63 = v52;
+# CPP_OUT-NEXT:   goto label4;
+# CPP_OUT-NEXT: label4:
+# CPP_OUT-NEXT:   v64 = v53;
+# CPP_OUT-NEXT:   v65 = v64 + v57;
+# CPP_OUT-NEXT:   v53 = v65;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label5:
+# CPP_OUT-NEXT:   v66 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v67 = 0;
+# CPP_OUT-NEXT:   v68 = -128;
+# CPP_OUT-NEXT:   v69 = (uint64_t) v66;
+# CPP_OUT-NEXT:   v70 = v69 + v67;
+# CPP_OUT-NEXT:   v71 = (int8_t*) v70;
+# CPP_OUT-NEXT:   *v71 = v68;
+# CPP_OUT-NEXT:   v72 = 1;
+# CPP_OUT-NEXT:   v73 = -1;
+# CPP_OUT-NEXT:   v74 = (uint64_t) v66;
+# CPP_OUT-NEXT:   v75 = v74 + v72;
+# CPP_OUT-NEXT:   v76 = (int8_t*) v75;
+# CPP_OUT-NEXT:   *v76 = v73;
+# CPP_OUT-NEXT:   v77 = 2;
+# CPP_OUT-NEXT:   v78 = -61;
+# CPP_OUT-NEXT:   v79 = (uint64_t) v66;
+# CPP_OUT-NEXT:   v80 = v79 + v77;
+# CPP_OUT-NEXT:   v81 = (int8_t*) v80;
+# CPP_OUT-NEXT:   *v81 = v78;
+# CPP_OUT-NEXT:   v82 = 3;
+# CPP_OUT-NEXT:   v83 = -87;
+# CPP_OUT-NEXT:   v84 = (uint64_t) v66;
+# CPP_OUT-NEXT:   v85 = v84 + v82;
+# CPP_OUT-NEXT:   v86 = (int8_t*) v85;
+# CPP_OUT-NEXT:   *v86 = v83;
+# CPP_OUT-NEXT:   v87 = 0;
+# CPP_OUT-NEXT:   v88 = 4;
+# CPP_OUT-NEXT:   v89 = (uint64_t) v66;
+# CPP_OUT-NEXT:   v90 = v89 + v88;
+# CPP_OUT-NEXT:   v91 = (int8_t*) v90;
+# CPP_OUT-NEXT:   *v91 = v87;
+# CPP_OUT-NEXT:   v92 = (uint8_t*) v10;
+# CPP_OUT-NEXT:   v93 = 0;
+# CPP_OUT-NEXT:   v94 = 128;
+# CPP_OUT-NEXT:   v95 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v96 = v95 + v93;
+# CPP_OUT-NEXT:   v97 = (uint8_t*) v96;
+# CPP_OUT-NEXT:   *v97 = v94;
+# CPP_OUT-NEXT:   v98 = 1;
+# CPP_OUT-NEXT:   v99 = 255;
+# CPP_OUT-NEXT:   v100 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v101 = v100 + v98;
+# CPP_OUT-NEXT:   v102 = (uint8_t*) v101;
+# CPP_OUT-NEXT:   *v102 = v99;
+# CPP_OUT-NEXT:   v103 = 2;
+# CPP_OUT-NEXT:   v104 = 195;
+# CPP_OUT-NEXT:   v105 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v106 = v105 + v103;
+# CPP_OUT-NEXT:   v107 = (uint8_t*) v106;
+# CPP_OUT-NEXT:   *v107 = v104;
+# CPP_OUT-NEXT:   v108 = 3;
+# CPP_OUT-NEXT:   v109 = 169;
+# CPP_OUT-NEXT:   v110 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v111 = v110 + v108;
+# CPP_OUT-NEXT:   v112 = (uint8_t*) v111;
+# CPP_OUT-NEXT:   *v112 = v109;
+# CPP_OUT-NEXT:   v113 = 0;
+# CPP_OUT-NEXT:   v114 = 4;
+# CPP_OUT-NEXT:   v115 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v116 = v115 + v114;
+# CPP_OUT-NEXT:   v117 = (uint8_t*) v116;
+# CPP_OUT-NEXT:   *v117 = v113;
+# CPP_OUT-NEXT:   v118 = (int8_t*) v11;
+# CPP_OUT-NEXT:   v119 = 0;
+# CPP_OUT-NEXT:   v120 = 34;
+# CPP_OUT-NEXT:   v121 = (uint64_t) v118;
+# CPP_OUT-NEXT:   v122 = v121 + v119;
+# CPP_OUT-NEXT:   v123 = (int8_t*) v122;
+# CPP_OUT-NEXT:   *v123 = v120;
+# CPP_OUT-NEXT:   v124 = 1;
+# CPP_OUT-NEXT:   v125 = 92;
+# CPP_OUT-NEXT:   v126 = (uint64_t) v118;
+# CPP_OUT-NEXT:   v127 = v126 + v124;
+# CPP_OUT-NEXT:   v128 = (int8_t*) v127;
+# CPP_OUT-NEXT:   *v128 = v125;
+# CPP_OUT-NEXT:   v129 = 2;
+# CPP_OUT-NEXT:   v130 = 10;
+# CPP_OUT-NEXT:   v131 = (uint64_t) v118;
+# CPP_OUT-NEXT:   v132 = v131 + v129;
+# CPP_OUT-NEXT:   v133 = (int8_t*) v132;
+# CPP_OUT-NEXT:   *v133 = v130;
+# CPP_OUT-NEXT:   v134 = 3;
+# CPP_OUT-NEXT:   v135 = 9;
+# CPP_OUT-NEXT:   v136 = (uint64_t) v118;
+# CPP_OUT-NEXT:   v137 = v136 + v134;
+# CPP_OUT-NEXT:   v138 = (int8_t*) v137;
+# CPP_OUT-NEXT:   *v138 = v135;
+# CPP_OUT-NEXT:   v139 = 0;
+# CPP_OUT-NEXT:   v140 = 4;
+# CPP_OUT-NEXT:   v141 = (uint64_t) v118;
+# CPP_OUT-NEXT:   v142 = v141 + v140;
+# CPP_OUT-NEXT:   v143 = (int8_t*) v142;
+# CPP_OUT-NEXT:   *v143 = v139;
+# CPP_OUT-NEXT:   v144 = (int8_t*) v6;
+# CPP_OUT-NEXT:   v145 = 1;
+# CPP_OUT-NEXT:   v146 = 1;
+# CPP_OUT-NEXT:   v147 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v144, v145, v146, v147);
+# CPP_OUT-NEXT:   v148 = (int8_t*) v7;
+# CPP_OUT-NEXT:   v149 = 4;
+# CPP_OUT-NEXT:   v150 = 2;
+# CPP_OUT-NEXT:   v151 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v148, v149, v150, v151);
+# CPP_OUT-NEXT:   v152 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v153 = 8;
+# CPP_OUT-NEXT:   v154 = 3;
+# CPP_OUT-NEXT:   v155 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v152, v153, v154, v155);
+# CPP_OUT-NEXT:   v156 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v157 = 5;
+# CPP_OUT-NEXT:   v158 = 4;
+# CPP_OUT-NEXT:   v159 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v156, v157, v158, v159);
+# CPP_OUT-NEXT:   v160 = (uint8_t*) v10;
+# CPP_OUT-NEXT:   v161 = 5;
+# CPP_OUT-NEXT:   v162 = 4;
+# CPP_OUT-NEXT:   v163 = 1;
+# CPP_OUT-NEXT:   strings_probe_u8(v160, v161, v162, v163);
+# CPP_OUT-NEXT:   v164 = (int8_t*) v11;
+# CPP_OUT-NEXT:   v165 = 5;
+# CPP_OUT-NEXT:   v166 = 5;
+# CPP_OUT-NEXT:   v167 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v164, v165, v166, v167);
+# CPP_OUT-NEXT:   v168 = 7;
+# CPP_OUT-NEXT:   v169 = 0;
+# CPP_OUT-NEXT:   v170 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v171 = (uint64_t) v170;
+# CPP_OUT-NEXT:   v172 = (uint64_t) v169;
+# CPP_OUT-NEXT:   v173 = v171 + v172;
+# CPP_OUT-NEXT:   v174 = (int8_t*) v173;
+# CPP_OUT-NEXT:   *v174 = v168;
+# CPP_OUT-NEXT:   v175 = v2;
+# CPP_OUT-NEXT:   v176 = (uint8_t) v175;
+# CPP_OUT-NEXT:   v177 = v176 <= 127 ? (int8_t) v176 : -1 - (int8_t) ((uint8_t) (~v176));
+# CPP_OUT-NEXT:   v178 = 7;
+# CPP_OUT-NEXT:   v179 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v180 = (uint64_t) v179;
+# CPP_OUT-NEXT:   v181 = (uint64_t) v178;
+# CPP_OUT-NEXT:   v182 = v180 + v181;
+# CPP_OUT-NEXT:   v183 = (int8_t*) v182;
+# CPP_OUT-NEXT:   *v183 = v177;
+# CPP_OUT-NEXT:   v184 = 0;
+# CPP_OUT-NEXT:   v185 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v186 = (uint64_t) v185;
+# CPP_OUT-NEXT:   v187 = (uint64_t) v184;
+# CPP_OUT-NEXT:   v188 = v186 + v187;
+# CPP_OUT-NEXT:   v189 = (int8_t*) v188;
+# CPP_OUT-NEXT:   v190 = *v189;
+# CPP_OUT-NEXT:   v191 = (uint32_t) v190;
+# CPP_OUT-NEXT:   v192 = v191 <= 2147483647 ? (int32_t) v191 : -1 - (int32_t) ((uint32_t) (~v191));
+# CPP_OUT-NEXT:   v193 = 1;
+# CPP_OUT-NEXT:   v194 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v195 = (uint64_t) v194;
+# CPP_OUT-NEXT:   v196 = (uint64_t) v193;
+# CPP_OUT-NEXT:   v197 = v195 + v196;
+# CPP_OUT-NEXT:   v198 = (int8_t*) v197;
+# CPP_OUT-NEXT:   v199 = *v198;
+# CPP_OUT-NEXT:   v200 = (uint32_t) v199;
+# CPP_OUT-NEXT:   v201 = v200 <= 2147483647 ? (int32_t) v200 : -1 - (int32_t) ((uint32_t) (~v200));
+# CPP_OUT-NEXT:   v202 = (uint32_t) v192;
+# CPP_OUT-NEXT:   v203 = (uint32_t) v201;
+# CPP_OUT-NEXT:   v204 = v202 + v203;
+# CPP_OUT-NEXT:   v205 = v204 <= 2147483647 ? (int32_t) v204 : -1 - (int32_t) ((uint32_t) (~v204));
+# CPP_OUT-NEXT:   v206 = 2;
+# CPP_OUT-NEXT:   v207 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v208 = (uint64_t) v207;
+# CPP_OUT-NEXT:   v209 = (uint64_t) v206;
+# CPP_OUT-NEXT:   v210 = v208 + v209;
+# CPP_OUT-NEXT:   v211 = (int8_t*) v210;
+# CPP_OUT-NEXT:   v212 = *v211;
+# CPP_OUT-NEXT:   v213 = (uint32_t) v212;
+# CPP_OUT-NEXT:   v214 = v213 <= 2147483647 ? (int32_t) v213 : -1 - (int32_t) ((uint32_t) (~v213));
+# CPP_OUT-NEXT:   v215 = (uint32_t) v205;
+# CPP_OUT-NEXT:   v216 = (uint32_t) v214;
+# CPP_OUT-NEXT:   v217 = v215 + v216;
+# CPP_OUT-NEXT:   v218 = v217 <= 2147483647 ? (int32_t) v217 : -1 - (int32_t) ((uint32_t) (~v217));
+# CPP_OUT-NEXT:   v219 = 3;
+# CPP_OUT-NEXT:   v220 = (int8_t*) v9;
+# CPP_OUT-NEXT:   v221 = (uint64_t) v220;
+# CPP_OUT-NEXT:   v222 = (uint64_t) v219;
+# CPP_OUT-NEXT:   v223 = v221 + v222;
+# CPP_OUT-NEXT:   v224 = (int8_t*) v223;
+# CPP_OUT-NEXT:   v225 = *v224;
+# CPP_OUT-NEXT:   v226 = (uint32_t) v225;
+# CPP_OUT-NEXT:   v227 = v226 <= 2147483647 ? (int32_t) v226 : -1 - (int32_t) ((uint32_t) (~v226));
+# CPP_OUT-NEXT:   v228 = (uint32_t) v218;
+# CPP_OUT-NEXT:   v229 = (uint32_t) v227;
+# CPP_OUT-NEXT:   v230 = v228 + v229;
+# CPP_OUT-NEXT:   v231 = v230 <= 2147483647 ? (int32_t) v230 : -1 - (int32_t) ((uint32_t) (~v230));
+# CPP_OUT-NEXT:   v232 = 0;
+# CPP_OUT-NEXT:   v233 = (uint8_t*) v10;
+# CPP_OUT-NEXT:   v234 = (uint64_t) v233;
+# CPP_OUT-NEXT:   v235 = (uint64_t) v232;
+# CPP_OUT-NEXT:   v236 = v234 + v235;
+# CPP_OUT-NEXT:   v237 = (uint8_t*) v236;
+# CPP_OUT-NEXT:   v238 = *v237;
+# CPP_OUT-NEXT:   v239 = (uint32_t) v238;
+# CPP_OUT-NEXT:   v240 = v239 <= 2147483647 ? (int32_t) v239 : -1 - (int32_t) ((uint32_t) (~v239));
+# CPP_OUT-NEXT:   v241 = (uint32_t) v231;
+# CPP_OUT-NEXT:   v242 = (uint32_t) v240;
+# CPP_OUT-NEXT:   v243 = v241 + v242;
+# CPP_OUT-NEXT:   v244 = v243 <= 2147483647 ? (int32_t) v243 : -1 - (int32_t) ((uint32_t) (~v243));
+# CPP_OUT-NEXT:   v245 = 0;
+# CPP_OUT-NEXT:   v246 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v247 = (uint64_t) v246;
+# CPP_OUT-NEXT:   v248 = (uint64_t) v245;
+# CPP_OUT-NEXT:   v249 = v247 + v248;
+# CPP_OUT-NEXT:   v250 = (int8_t*) v249;
+# CPP_OUT-NEXT:   v251 = *v250;
+# CPP_OUT-NEXT:   v252 = (uint32_t) v251;
+# CPP_OUT-NEXT:   v253 = v252 <= 2147483647 ? (int32_t) v252 : -1 - (int32_t) ((uint32_t) (~v252));
+# CPP_OUT-NEXT:   v254 = (uint32_t) v244;
+# CPP_OUT-NEXT:   v255 = (uint32_t) v253;
+# CPP_OUT-NEXT:   v256 = v254 + v255;
+# CPP_OUT-NEXT:   v257 = v256 <= 2147483647 ? (int32_t) v256 : -1 - (int32_t) ((uint32_t) (~v256));
+# CPP_OUT-NEXT:   v258 = 2;
+# CPP_OUT-NEXT:   v259 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v260 = (uint64_t) v259;
+# CPP_OUT-NEXT:   v261 = (uint64_t) v258;
+# CPP_OUT-NEXT:   v262 = v260 + v261;
+# CPP_OUT-NEXT:   v263 = (int8_t*) v262;
+# CPP_OUT-NEXT:   v264 = *v263;
+# CPP_OUT-NEXT:   v265 = (uint32_t) v264;
+# CPP_OUT-NEXT:   v266 = v265 <= 2147483647 ? (int32_t) v265 : -1 - (int32_t) ((uint32_t) (~v265));
+# CPP_OUT-NEXT:   v267 = (uint32_t) v257;
+# CPP_OUT-NEXT:   v268 = (uint32_t) v266;
+# CPP_OUT-NEXT:   v269 = v267 + v268;
+# CPP_OUT-NEXT:   v270 = v269 <= 2147483647 ? (int32_t) v269 : -1 - (int32_t) ((uint32_t) (~v269));
+# CPP_OUT-NEXT:   v271 = 7;
+# CPP_OUT-NEXT:   v272 = (int8_t*) v8;
+# CPP_OUT-NEXT:   v273 = (uint64_t) v272;
+# CPP_OUT-NEXT:   v274 = (uint64_t) v271;
+# CPP_OUT-NEXT:   v275 = v273 + v274;
+# CPP_OUT-NEXT:   v276 = (int8_t*) v275;
+# CPP_OUT-NEXT:   v277 = *v276;
+# CPP_OUT-NEXT:   v278 = (uint32_t) v277;
+# CPP_OUT-NEXT:   v279 = v278 <= 2147483647 ? (int32_t) v278 : -1 - (int32_t) ((uint32_t) (~v278));
+# CPP_OUT-NEXT:   v280 = (uint32_t) v270;
+# CPP_OUT-NEXT:   v281 = (uint32_t) v279;
+# CPP_OUT-NEXT:   v282 = v280 + v281;
+# CPP_OUT-NEXT:   v283 = v282 <= 2147483647 ? (int32_t) v282 : -1 - (int32_t) ((uint32_t) (~v282));
+# CPP_OUT-NEXT:   v4 = v283;
+# CPP_OUT-NEXT:   v284 = v4;
+# CPP_OUT-NEXT:   return v284;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int32_t strings_bounds() {
+# CPP_OUT-NEXT:   int32_t v1;
+# CPP_OUT-NEXT:   int32_t* v2;
+# CPP_OUT-NEXT:   int8_t v3[15];
+# CPP_OUT-NEXT:   struct circc_array_storage_i8_16 v4;
+# CPP_OUT-NEXT:   struct circc_array_storage_i8_17 v5;
+# CPP_OUT-NEXT:   struct circc_array_storage_i8_257 v6;
+# CPP_OUT-NEXT:   int8_t* v7;
+# CPP_OUT-NEXT:   uint64_t v8;
+# CPP_OUT-NEXT:   int8_t v9;
+# CPP_OUT-NEXT:   uint64_t v10;
+# CPP_OUT-NEXT:   uint64_t v11;
+# CPP_OUT-NEXT:   int8_t* v12;
+# CPP_OUT-NEXT:   uint64_t v13;
+# CPP_OUT-NEXT:   int8_t v14;
+# CPP_OUT-NEXT:   uint64_t v15;
+# CPP_OUT-NEXT:   uint64_t v16;
+# CPP_OUT-NEXT:   int8_t* v17;
+# CPP_OUT-NEXT:   uint64_t v18;
+# CPP_OUT-NEXT:   int8_t v19;
+# CPP_OUT-NEXT:   uint64_t v20;
+# CPP_OUT-NEXT:   uint64_t v21;
+# CPP_OUT-NEXT:   int8_t* v22;
+# CPP_OUT-NEXT:   uint64_t v23;
+# CPP_OUT-NEXT:   int8_t v24;
+# CPP_OUT-NEXT:   uint64_t v25;
+# CPP_OUT-NEXT:   uint64_t v26;
+# CPP_OUT-NEXT:   int8_t* v27;
+# CPP_OUT-NEXT:   uint64_t v28;
+# CPP_OUT-NEXT:   int8_t v29;
+# CPP_OUT-NEXT:   uint64_t v30;
+# CPP_OUT-NEXT:   uint64_t v31;
+# CPP_OUT-NEXT:   int8_t* v32;
+# CPP_OUT-NEXT:   uint64_t v33;
+# CPP_OUT-NEXT:   int8_t v34;
+# CPP_OUT-NEXT:   uint64_t v35;
+# CPP_OUT-NEXT:   uint64_t v36;
+# CPP_OUT-NEXT:   int8_t* v37;
+# CPP_OUT-NEXT:   uint64_t v38;
+# CPP_OUT-NEXT:   int8_t v39;
+# CPP_OUT-NEXT:   uint64_t v40;
+# CPP_OUT-NEXT:   uint64_t v41;
+# CPP_OUT-NEXT:   int8_t* v42;
+# CPP_OUT-NEXT:   uint64_t v43;
+# CPP_OUT-NEXT:   int8_t v44;
+# CPP_OUT-NEXT:   uint64_t v45;
+# CPP_OUT-NEXT:   uint64_t v46;
+# CPP_OUT-NEXT:   int8_t* v47;
+# CPP_OUT-NEXT:   uint64_t v48;
+# CPP_OUT-NEXT:   int8_t v49;
+# CPP_OUT-NEXT:   uint64_t v50;
+# CPP_OUT-NEXT:   uint64_t v51;
+# CPP_OUT-NEXT:   int8_t* v52;
+# CPP_OUT-NEXT:   uint64_t v53;
+# CPP_OUT-NEXT:   int8_t v54;
+# CPP_OUT-NEXT:   uint64_t v55;
+# CPP_OUT-NEXT:   uint64_t v56;
+# CPP_OUT-NEXT:   int8_t* v57;
+# CPP_OUT-NEXT:   uint64_t v58;
+# CPP_OUT-NEXT:   int8_t v59;
+# CPP_OUT-NEXT:   uint64_t v60;
+# CPP_OUT-NEXT:   uint64_t v61;
+# CPP_OUT-NEXT:   int8_t* v62;
+# CPP_OUT-NEXT:   uint64_t v63;
+# CPP_OUT-NEXT:   int8_t v64;
+# CPP_OUT-NEXT:   uint64_t v65;
+# CPP_OUT-NEXT:   uint64_t v66;
+# CPP_OUT-NEXT:   int8_t* v67;
+# CPP_OUT-NEXT:   uint64_t v68;
+# CPP_OUT-NEXT:   int8_t v69;
+# CPP_OUT-NEXT:   uint64_t v70;
+# CPP_OUT-NEXT:   uint64_t v71;
+# CPP_OUT-NEXT:   int8_t* v72;
+# CPP_OUT-NEXT:   uint64_t v73;
+# CPP_OUT-NEXT:   int8_t v74;
+# CPP_OUT-NEXT:   uint64_t v75;
+# CPP_OUT-NEXT:   uint64_t v76;
+# CPP_OUT-NEXT:   int8_t* v77;
+# CPP_OUT-NEXT:   int8_t v78;
+# CPP_OUT-NEXT:   uint64_t v79;
+# CPP_OUT-NEXT:   uint64_t v80;
+# CPP_OUT-NEXT:   uint64_t v81;
+# CPP_OUT-NEXT:   int8_t* v82;
+# CPP_OUT-NEXT:   int8_t* v83;
+# CPP_OUT-NEXT:   uint64_t v84;
+# CPP_OUT-NEXT:   int8_t v85;
+# CPP_OUT-NEXT:   uint64_t v86;
+# CPP_OUT-NEXT:   uint64_t v87;
+# CPP_OUT-NEXT:   int8_t* v88;
+# CPP_OUT-NEXT:   uint64_t v89;
+# CPP_OUT-NEXT:   int8_t v90;
+# CPP_OUT-NEXT:   uint64_t v91;
+# CPP_OUT-NEXT:   uint64_t v92;
+# CPP_OUT-NEXT:   int8_t* v93;
+# CPP_OUT-NEXT:   uint64_t v94;
+# CPP_OUT-NEXT:   int8_t v95;
+# CPP_OUT-NEXT:   uint64_t v96;
+# CPP_OUT-NEXT:   uint64_t v97;
+# CPP_OUT-NEXT:   int8_t* v98;
+# CPP_OUT-NEXT:   uint64_t v99;
+# CPP_OUT-NEXT:   int8_t v100;
+# CPP_OUT-NEXT:   uint64_t v101;
+# CPP_OUT-NEXT:   uint64_t v102;
+# CPP_OUT-NEXT:   int8_t* v103;
+# CPP_OUT-NEXT:   uint64_t v104;
+# CPP_OUT-NEXT:   int8_t v105;
+# CPP_OUT-NEXT:   uint64_t v106;
+# CPP_OUT-NEXT:   uint64_t v107;
+# CPP_OUT-NEXT:   int8_t* v108;
+# CPP_OUT-NEXT:   uint64_t v109;
+# CPP_OUT-NEXT:   int8_t v110;
+# CPP_OUT-NEXT:   uint64_t v111;
+# CPP_OUT-NEXT:   uint64_t v112;
+# CPP_OUT-NEXT:   int8_t* v113;
+# CPP_OUT-NEXT:   uint64_t v114;
+# CPP_OUT-NEXT:   int8_t v115;
+# CPP_OUT-NEXT:   uint64_t v116;
+# CPP_OUT-NEXT:   uint64_t v117;
+# CPP_OUT-NEXT:   int8_t* v118;
+# CPP_OUT-NEXT:   uint64_t v119;
+# CPP_OUT-NEXT:   int8_t v120;
+# CPP_OUT-NEXT:   uint64_t v121;
+# CPP_OUT-NEXT:   uint64_t v122;
+# CPP_OUT-NEXT:   int8_t* v123;
+# CPP_OUT-NEXT:   uint64_t v124;
+# CPP_OUT-NEXT:   int8_t v125;
+# CPP_OUT-NEXT:   uint64_t v126;
+# CPP_OUT-NEXT:   uint64_t v127;
+# CPP_OUT-NEXT:   int8_t* v128;
+# CPP_OUT-NEXT:   uint64_t v129;
+# CPP_OUT-NEXT:   int8_t v130;
+# CPP_OUT-NEXT:   uint64_t v131;
+# CPP_OUT-NEXT:   uint64_t v132;
+# CPP_OUT-NEXT:   int8_t* v133;
+# CPP_OUT-NEXT:   uint64_t v134;
+# CPP_OUT-NEXT:   int8_t v135;
+# CPP_OUT-NEXT:   uint64_t v136;
+# CPP_OUT-NEXT:   uint64_t v137;
+# CPP_OUT-NEXT:   int8_t* v138;
+# CPP_OUT-NEXT:   uint64_t v139;
+# CPP_OUT-NEXT:   int8_t v140;
+# CPP_OUT-NEXT:   uint64_t v141;
+# CPP_OUT-NEXT:   uint64_t v142;
+# CPP_OUT-NEXT:   int8_t* v143;
+# CPP_OUT-NEXT:   uint64_t v144;
+# CPP_OUT-NEXT:   int8_t v145;
+# CPP_OUT-NEXT:   uint64_t v146;
+# CPP_OUT-NEXT:   uint64_t v147;
+# CPP_OUT-NEXT:   int8_t* v148;
+# CPP_OUT-NEXT:   uint64_t v149;
+# CPP_OUT-NEXT:   int8_t v150;
+# CPP_OUT-NEXT:   uint64_t v151;
+# CPP_OUT-NEXT:   uint64_t v152;
+# CPP_OUT-NEXT:   int8_t* v153;
+# CPP_OUT-NEXT:   uint64_t v154;
+# CPP_OUT-NEXT:   int8_t v155;
+# CPP_OUT-NEXT:   uint64_t v156;
+# CPP_OUT-NEXT:   uint64_t v157;
+# CPP_OUT-NEXT:   int8_t* v158;
+# CPP_OUT-NEXT:   int8_t v159;
+# CPP_OUT-NEXT:   uint64_t v160;
+# CPP_OUT-NEXT:   uint64_t v161;
+# CPP_OUT-NEXT:   uint64_t v162;
+# CPP_OUT-NEXT:   int8_t* v163;
+# CPP_OUT-NEXT:   int8_t* v164;
+# CPP_OUT-NEXT:   uint64_t v165;
+# CPP_OUT-NEXT:   int8_t v166;
+# CPP_OUT-NEXT:   uint64_t v167;
+# CPP_OUT-NEXT:   uint64_t v168;
+# CPP_OUT-NEXT:   int8_t* v169;
+# CPP_OUT-NEXT:   uint64_t v170;
+# CPP_OUT-NEXT:   int8_t v171;
+# CPP_OUT-NEXT:   uint64_t v172;
+# CPP_OUT-NEXT:   uint64_t v173;
+# CPP_OUT-NEXT:   int8_t* v174;
+# CPP_OUT-NEXT:   uint64_t v175;
+# CPP_OUT-NEXT:   int8_t v176;
+# CPP_OUT-NEXT:   uint64_t v177;
+# CPP_OUT-NEXT:   uint64_t v178;
+# CPP_OUT-NEXT:   int8_t* v179;
+# CPP_OUT-NEXT:   uint64_t v180;
+# CPP_OUT-NEXT:   int8_t v181;
+# CPP_OUT-NEXT:   uint64_t v182;
+# CPP_OUT-NEXT:   uint64_t v183;
+# CPP_OUT-NEXT:   int8_t* v184;
+# CPP_OUT-NEXT:   uint64_t v185;
+# CPP_OUT-NEXT:   int8_t v186;
+# CPP_OUT-NEXT:   uint64_t v187;
+# CPP_OUT-NEXT:   uint64_t v188;
+# CPP_OUT-NEXT:   int8_t* v189;
+# CPP_OUT-NEXT:   uint64_t v190;
+# CPP_OUT-NEXT:   int8_t v191;
+# CPP_OUT-NEXT:   uint64_t v192;
+# CPP_OUT-NEXT:   uint64_t v193;
+# CPP_OUT-NEXT:   int8_t* v194;
+# CPP_OUT-NEXT:   uint64_t v195;
+# CPP_OUT-NEXT:   int8_t v196;
+# CPP_OUT-NEXT:   uint64_t v197;
+# CPP_OUT-NEXT:   uint64_t v198;
+# CPP_OUT-NEXT:   int8_t* v199;
+# CPP_OUT-NEXT:   uint64_t v200;
+# CPP_OUT-NEXT:   int8_t v201;
+# CPP_OUT-NEXT:   uint64_t v202;
+# CPP_OUT-NEXT:   uint64_t v203;
+# CPP_OUT-NEXT:   int8_t* v204;
+# CPP_OUT-NEXT:   uint64_t v205;
+# CPP_OUT-NEXT:   int8_t v206;
+# CPP_OUT-NEXT:   uint64_t v207;
+# CPP_OUT-NEXT:   uint64_t v208;
+# CPP_OUT-NEXT:   int8_t* v209;
+# CPP_OUT-NEXT:   uint64_t v210;
+# CPP_OUT-NEXT:   int8_t v211;
+# CPP_OUT-NEXT:   uint64_t v212;
+# CPP_OUT-NEXT:   uint64_t v213;
+# CPP_OUT-NEXT:   int8_t* v214;
+# CPP_OUT-NEXT:   uint64_t v215;
+# CPP_OUT-NEXT:   int8_t v216;
+# CPP_OUT-NEXT:   uint64_t v217;
+# CPP_OUT-NEXT:   uint64_t v218;
+# CPP_OUT-NEXT:   int8_t* v219;
+# CPP_OUT-NEXT:   uint64_t v220;
+# CPP_OUT-NEXT:   int8_t v221;
+# CPP_OUT-NEXT:   uint64_t v222;
+# CPP_OUT-NEXT:   uint64_t v223;
+# CPP_OUT-NEXT:   int8_t* v224;
+# CPP_OUT-NEXT:   uint64_t v225;
+# CPP_OUT-NEXT:   int8_t v226;
+# CPP_OUT-NEXT:   uint64_t v227;
+# CPP_OUT-NEXT:   uint64_t v228;
+# CPP_OUT-NEXT:   int8_t* v229;
+# CPP_OUT-NEXT:   uint64_t v230;
+# CPP_OUT-NEXT:   int8_t v231;
+# CPP_OUT-NEXT:   uint64_t v232;
+# CPP_OUT-NEXT:   uint64_t v233;
+# CPP_OUT-NEXT:   int8_t* v234;
+# CPP_OUT-NEXT:   uint64_t v235;
+# CPP_OUT-NEXT:   int8_t v236;
+# CPP_OUT-NEXT:   uint64_t v237;
+# CPP_OUT-NEXT:   uint64_t v238;
+# CPP_OUT-NEXT:   int8_t* v239;
+# CPP_OUT-NEXT:   uint64_t v240;
+# CPP_OUT-NEXT:   int8_t v241;
+# CPP_OUT-NEXT:   uint64_t v242;
+# CPP_OUT-NEXT:   uint64_t v243;
+# CPP_OUT-NEXT:   int8_t* v244;
+# CPP_OUT-NEXT:   int8_t v245;
+# CPP_OUT-NEXT:   uint64_t v246;
+# CPP_OUT-NEXT:   uint64_t v247;
+# CPP_OUT-NEXT:   uint64_t v248;
+# CPP_OUT-NEXT:   int8_t* v249;
+# CPP_OUT-NEXT:   int8_t* v250;
+# CPP_OUT-NEXT:   uint64_t v251;
+# CPP_OUT-NEXT:   int8_t v252;
+# CPP_OUT-NEXT:   uint64_t v253;
+# CPP_OUT-NEXT:   uint64_t v254;
+# CPP_OUT-NEXT:   int8_t* v255;
+# CPP_OUT-NEXT:   int8_t v256;
+# CPP_OUT-NEXT:   uint64_t v257;
+# CPP_OUT-NEXT:   uint64_t* v258;
+# CPP_OUT-NEXT:   uint64_t v259;
+# CPP_OUT-NEXT:   uint64_t v260;
+# CPP_OUT-NEXT:   uint64_t v261;
+# CPP_OUT-NEXT:   uint64_t v262;
+# CPP_OUT-NEXT:   bool v263;
+# CPP_OUT-NEXT:   uint64_t v264;
+# CPP_OUT-NEXT:   uint64_t v265;
+# CPP_OUT-NEXT:   uint64_t v266;
+# CPP_OUT-NEXT:   int8_t* v267;
+# CPP_OUT-NEXT:   uint64_t v268;
+# CPP_OUT-NEXT:   uint64_t v269;
+# CPP_OUT-NEXT:   int8_t* v270;
+# CPP_OUT-NEXT:   uint64_t v271;
+# CPP_OUT-NEXT:   int32_t v272;
+# CPP_OUT-NEXT:   int32_t v273;
+# CPP_OUT-NEXT:   int8_t* v274;
+# CPP_OUT-NEXT:   uint64_t v275;
+# CPP_OUT-NEXT:   int32_t v276;
+# CPP_OUT-NEXT:   int32_t v277;
+# CPP_OUT-NEXT:   int8_t* v278;
+# CPP_OUT-NEXT:   uint64_t v279;
+# CPP_OUT-NEXT:   int32_t v280;
+# CPP_OUT-NEXT:   int32_t v281;
+# CPP_OUT-NEXT:   int8_t* v282;
+# CPP_OUT-NEXT:   uint64_t v283;
+# CPP_OUT-NEXT:   int32_t v284;
+# CPP_OUT-NEXT:   int32_t v285;
+# CPP_OUT-NEXT:   int8_t v286;
+# CPP_OUT-NEXT:   int64_t v287;
+# CPP_OUT-NEXT:   int8_t* v288;
+# CPP_OUT-NEXT:   uint64_t v289;
+# CPP_OUT-NEXT:   uint64_t v290;
+# CPP_OUT-NEXT:   uint64_t v291;
+# CPP_OUT-NEXT:   int8_t* v292;
+# CPP_OUT-NEXT:   uint64_t v293;
+# CPP_OUT-NEXT:   uint64_t v294;
+# CPP_OUT-NEXT:   uint64_t v295;
+# CPP_OUT-NEXT:   uint64_t v296;
+# CPP_OUT-NEXT:   uint64_t v297;
+# CPP_OUT-NEXT:   uint32_t v298;
+# CPP_OUT-NEXT:   int32_t v299;
+# CPP_OUT-NEXT:   int64_t v300;
+# CPP_OUT-NEXT:   int8_t* v301;
+# CPP_OUT-NEXT:   uint64_t v302;
+# CPP_OUT-NEXT:   uint64_t v303;
+# CPP_OUT-NEXT:   uint64_t v304;
+# CPP_OUT-NEXT:   int8_t* v305;
+# CPP_OUT-NEXT:   int8_t v306;
+# CPP_OUT-NEXT:   uint32_t v307;
+# CPP_OUT-NEXT:   int32_t v308;
+# CPP_OUT-NEXT:   uint32_t v309;
+# CPP_OUT-NEXT:   uint32_t v310;
+# CPP_OUT-NEXT:   uint32_t v311;
+# CPP_OUT-NEXT:   int32_t v312;
+# CPP_OUT-NEXT:   int64_t v313;
+# CPP_OUT-NEXT:   int8_t* v314;
+# CPP_OUT-NEXT:   uint64_t v315;
+# CPP_OUT-NEXT:   uint64_t v316;
+# CPP_OUT-NEXT:   uint64_t v317;
+# CPP_OUT-NEXT:   int8_t* v318;
+# CPP_OUT-NEXT:   int8_t v319;
+# CPP_OUT-NEXT:   uint32_t v320;
+# CPP_OUT-NEXT:   int32_t v321;
+# CPP_OUT-NEXT:   uint32_t v322;
+# CPP_OUT-NEXT:   uint32_t v323;
+# CPP_OUT-NEXT:   uint32_t v324;
+# CPP_OUT-NEXT:   int32_t v325;
+# CPP_OUT-NEXT:   int32_t v326;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v7 = (int8_t*) v3;
+# CPP_OUT-NEXT:   v8 = 0;
+# CPP_OUT-NEXT:   v9 = 97;
+# CPP_OUT-NEXT:   v10 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v11 = v10 + v8;
+# CPP_OUT-NEXT:   v12 = (int8_t*) v11;
+# CPP_OUT-NEXT:   *v12 = v9;
+# CPP_OUT-NEXT:   v13 = 1;
+# CPP_OUT-NEXT:   v14 = 98;
+# CPP_OUT-NEXT:   v15 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v16 = v15 + v13;
+# CPP_OUT-NEXT:   v17 = (int8_t*) v16;
+# CPP_OUT-NEXT:   *v17 = v14;
+# CPP_OUT-NEXT:   v18 = 2;
+# CPP_OUT-NEXT:   v19 = 99;
+# CPP_OUT-NEXT:   v20 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v21 = v20 + v18;
+# CPP_OUT-NEXT:   v22 = (int8_t*) v21;
+# CPP_OUT-NEXT:   *v22 = v19;
+# CPP_OUT-NEXT:   v23 = 3;
+# CPP_OUT-NEXT:   v24 = 100;
+# CPP_OUT-NEXT:   v25 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v26 = v25 + v23;
+# CPP_OUT-NEXT:   v27 = (int8_t*) v26;
+# CPP_OUT-NEXT:   *v27 = v24;
+# CPP_OUT-NEXT:   v28 = 4;
+# CPP_OUT-NEXT:   v29 = 101;
+# CPP_OUT-NEXT:   v30 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v31 = v30 + v28;
+# CPP_OUT-NEXT:   v32 = (int8_t*) v31;
+# CPP_OUT-NEXT:   *v32 = v29;
+# CPP_OUT-NEXT:   v33 = 5;
+# CPP_OUT-NEXT:   v34 = 102;
+# CPP_OUT-NEXT:   v35 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v36 = v35 + v33;
+# CPP_OUT-NEXT:   v37 = (int8_t*) v36;
+# CPP_OUT-NEXT:   *v37 = v34;
+# CPP_OUT-NEXT:   v38 = 6;
+# CPP_OUT-NEXT:   v39 = 103;
+# CPP_OUT-NEXT:   v40 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v41 = v40 + v38;
+# CPP_OUT-NEXT:   v42 = (int8_t*) v41;
+# CPP_OUT-NEXT:   *v42 = v39;
+# CPP_OUT-NEXT:   v43 = 7;
+# CPP_OUT-NEXT:   v44 = 104;
+# CPP_OUT-NEXT:   v45 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v46 = v45 + v43;
+# CPP_OUT-NEXT:   v47 = (int8_t*) v46;
+# CPP_OUT-NEXT:   *v47 = v44;
+# CPP_OUT-NEXT:   v48 = 8;
+# CPP_OUT-NEXT:   v49 = 105;
+# CPP_OUT-NEXT:   v50 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v51 = v50 + v48;
+# CPP_OUT-NEXT:   v52 = (int8_t*) v51;
+# CPP_OUT-NEXT:   *v52 = v49;
+# CPP_OUT-NEXT:   v53 = 9;
+# CPP_OUT-NEXT:   v54 = 106;
+# CPP_OUT-NEXT:   v55 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v56 = v55 + v53;
+# CPP_OUT-NEXT:   v57 = (int8_t*) v56;
+# CPP_OUT-NEXT:   *v57 = v54;
+# CPP_OUT-NEXT:   v58 = 10;
+# CPP_OUT-NEXT:   v59 = 107;
+# CPP_OUT-NEXT:   v60 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v61 = v60 + v58;
+# CPP_OUT-NEXT:   v62 = (int8_t*) v61;
+# CPP_OUT-NEXT:   *v62 = v59;
+# CPP_OUT-NEXT:   v63 = 11;
+# CPP_OUT-NEXT:   v64 = 108;
+# CPP_OUT-NEXT:   v65 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v66 = v65 + v63;
+# CPP_OUT-NEXT:   v67 = (int8_t*) v66;
+# CPP_OUT-NEXT:   *v67 = v64;
+# CPP_OUT-NEXT:   v68 = 12;
+# CPP_OUT-NEXT:   v69 = 109;
+# CPP_OUT-NEXT:   v70 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v71 = v70 + v68;
+# CPP_OUT-NEXT:   v72 = (int8_t*) v71;
+# CPP_OUT-NEXT:   *v72 = v69;
+# CPP_OUT-NEXT:   v73 = 13;
+# CPP_OUT-NEXT:   v74 = 110;
+# CPP_OUT-NEXT:   v75 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v76 = v75 + v73;
+# CPP_OUT-NEXT:   v77 = (int8_t*) v76;
+# CPP_OUT-NEXT:   *v77 = v74;
+# CPP_OUT-NEXT:   v78 = 0;
+# CPP_OUT-NEXT:   v79 = 14;
+# CPP_OUT-NEXT:   v80 = (uint64_t) v7;
+# CPP_OUT-NEXT:   v81 = v80 + v79;
+# CPP_OUT-NEXT:   v82 = (int8_t*) v81;
+# CPP_OUT-NEXT:   *v82 = v78;
+# CPP_OUT-NEXT:   v83 = (int8_t*) v4.circc_array_elements;
+# CPP_OUT-NEXT:   v84 = 0;
+# CPP_OUT-NEXT:   v85 = 97;
+# CPP_OUT-NEXT:   v86 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v87 = v86 + v84;
+# CPP_OUT-NEXT:   v88 = (int8_t*) v87;
+# CPP_OUT-NEXT:   *v88 = v85;
+# CPP_OUT-NEXT:   v89 = 1;
+# CPP_OUT-NEXT:   v90 = 98;
+# CPP_OUT-NEXT:   v91 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v92 = v91 + v89;
+# CPP_OUT-NEXT:   v93 = (int8_t*) v92;
+# CPP_OUT-NEXT:   *v93 = v90;
+# CPP_OUT-NEXT:   v94 = 2;
+# CPP_OUT-NEXT:   v95 = 99;
+# CPP_OUT-NEXT:   v96 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v97 = v96 + v94;
+# CPP_OUT-NEXT:   v98 = (int8_t*) v97;
+# CPP_OUT-NEXT:   *v98 = v95;
+# CPP_OUT-NEXT:   v99 = 3;
+# CPP_OUT-NEXT:   v100 = 100;
+# CPP_OUT-NEXT:   v101 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v102 = v101 + v99;
+# CPP_OUT-NEXT:   v103 = (int8_t*) v102;
+# CPP_OUT-NEXT:   *v103 = v100;
+# CPP_OUT-NEXT:   v104 = 4;
+# CPP_OUT-NEXT:   v105 = 101;
+# CPP_OUT-NEXT:   v106 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v107 = v106 + v104;
+# CPP_OUT-NEXT:   v108 = (int8_t*) v107;
+# CPP_OUT-NEXT:   *v108 = v105;
+# CPP_OUT-NEXT:   v109 = 5;
+# CPP_OUT-NEXT:   v110 = 102;
+# CPP_OUT-NEXT:   v111 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v112 = v111 + v109;
+# CPP_OUT-NEXT:   v113 = (int8_t*) v112;
+# CPP_OUT-NEXT:   *v113 = v110;
+# CPP_OUT-NEXT:   v114 = 6;
+# CPP_OUT-NEXT:   v115 = 103;
+# CPP_OUT-NEXT:   v116 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v117 = v116 + v114;
+# CPP_OUT-NEXT:   v118 = (int8_t*) v117;
+# CPP_OUT-NEXT:   *v118 = v115;
+# CPP_OUT-NEXT:   v119 = 7;
+# CPP_OUT-NEXT:   v120 = 104;
+# CPP_OUT-NEXT:   v121 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v122 = v121 + v119;
+# CPP_OUT-NEXT:   v123 = (int8_t*) v122;
+# CPP_OUT-NEXT:   *v123 = v120;
+# CPP_OUT-NEXT:   v124 = 8;
+# CPP_OUT-NEXT:   v125 = 105;
+# CPP_OUT-NEXT:   v126 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v127 = v126 + v124;
+# CPP_OUT-NEXT:   v128 = (int8_t*) v127;
+# CPP_OUT-NEXT:   *v128 = v125;
+# CPP_OUT-NEXT:   v129 = 9;
+# CPP_OUT-NEXT:   v130 = 106;
+# CPP_OUT-NEXT:   v131 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v132 = v131 + v129;
+# CPP_OUT-NEXT:   v133 = (int8_t*) v132;
+# CPP_OUT-NEXT:   *v133 = v130;
+# CPP_OUT-NEXT:   v134 = 10;
+# CPP_OUT-NEXT:   v135 = 107;
+# CPP_OUT-NEXT:   v136 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v137 = v136 + v134;
+# CPP_OUT-NEXT:   v138 = (int8_t*) v137;
+# CPP_OUT-NEXT:   *v138 = v135;
+# CPP_OUT-NEXT:   v139 = 11;
+# CPP_OUT-NEXT:   v140 = 108;
+# CPP_OUT-NEXT:   v141 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v142 = v141 + v139;
+# CPP_OUT-NEXT:   v143 = (int8_t*) v142;
+# CPP_OUT-NEXT:   *v143 = v140;
+# CPP_OUT-NEXT:   v144 = 12;
+# CPP_OUT-NEXT:   v145 = 109;
+# CPP_OUT-NEXT:   v146 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v147 = v146 + v144;
+# CPP_OUT-NEXT:   v148 = (int8_t*) v147;
+# CPP_OUT-NEXT:   *v148 = v145;
+# CPP_OUT-NEXT:   v149 = 13;
+# CPP_OUT-NEXT:   v150 = 110;
+# CPP_OUT-NEXT:   v151 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v152 = v151 + v149;
+# CPP_OUT-NEXT:   v153 = (int8_t*) v152;
+# CPP_OUT-NEXT:   *v153 = v150;
+# CPP_OUT-NEXT:   v154 = 14;
+# CPP_OUT-NEXT:   v155 = 111;
+# CPP_OUT-NEXT:   v156 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v157 = v156 + v154;
+# CPP_OUT-NEXT:   v158 = (int8_t*) v157;
+# CPP_OUT-NEXT:   *v158 = v155;
+# CPP_OUT-NEXT:   v159 = 0;
+# CPP_OUT-NEXT:   v160 = 15;
+# CPP_OUT-NEXT:   v161 = (uint64_t) v83;
+# CPP_OUT-NEXT:   v162 = v161 + v160;
+# CPP_OUT-NEXT:   v163 = (int8_t*) v162;
+# CPP_OUT-NEXT:   *v163 = v159;
+# CPP_OUT-NEXT:   v164 = (int8_t*) v5.circc_array_elements;
+# CPP_OUT-NEXT:   v165 = 0;
+# CPP_OUT-NEXT:   v166 = 97;
+# CPP_OUT-NEXT:   v167 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v168 = v167 + v165;
+# CPP_OUT-NEXT:   v169 = (int8_t*) v168;
+# CPP_OUT-NEXT:   *v169 = v166;
+# CPP_OUT-NEXT:   v170 = 1;
+# CPP_OUT-NEXT:   v171 = 98;
+# CPP_OUT-NEXT:   v172 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v173 = v172 + v170;
+# CPP_OUT-NEXT:   v174 = (int8_t*) v173;
+# CPP_OUT-NEXT:   *v174 = v171;
+# CPP_OUT-NEXT:   v175 = 2;
+# CPP_OUT-NEXT:   v176 = 99;
+# CPP_OUT-NEXT:   v177 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v178 = v177 + v175;
+# CPP_OUT-NEXT:   v179 = (int8_t*) v178;
+# CPP_OUT-NEXT:   *v179 = v176;
+# CPP_OUT-NEXT:   v180 = 3;
+# CPP_OUT-NEXT:   v181 = 100;
+# CPP_OUT-NEXT:   v182 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v183 = v182 + v180;
+# CPP_OUT-NEXT:   v184 = (int8_t*) v183;
+# CPP_OUT-NEXT:   *v184 = v181;
+# CPP_OUT-NEXT:   v185 = 4;
+# CPP_OUT-NEXT:   v186 = 101;
+# CPP_OUT-NEXT:   v187 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v188 = v187 + v185;
+# CPP_OUT-NEXT:   v189 = (int8_t*) v188;
+# CPP_OUT-NEXT:   *v189 = v186;
+# CPP_OUT-NEXT:   v190 = 5;
+# CPP_OUT-NEXT:   v191 = 102;
+# CPP_OUT-NEXT:   v192 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v193 = v192 + v190;
+# CPP_OUT-NEXT:   v194 = (int8_t*) v193;
+# CPP_OUT-NEXT:   *v194 = v191;
+# CPP_OUT-NEXT:   v195 = 6;
+# CPP_OUT-NEXT:   v196 = 103;
+# CPP_OUT-NEXT:   v197 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v198 = v197 + v195;
+# CPP_OUT-NEXT:   v199 = (int8_t*) v198;
+# CPP_OUT-NEXT:   *v199 = v196;
+# CPP_OUT-NEXT:   v200 = 7;
+# CPP_OUT-NEXT:   v201 = 104;
+# CPP_OUT-NEXT:   v202 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v203 = v202 + v200;
+# CPP_OUT-NEXT:   v204 = (int8_t*) v203;
+# CPP_OUT-NEXT:   *v204 = v201;
+# CPP_OUT-NEXT:   v205 = 8;
+# CPP_OUT-NEXT:   v206 = 105;
+# CPP_OUT-NEXT:   v207 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v208 = v207 + v205;
+# CPP_OUT-NEXT:   v209 = (int8_t*) v208;
+# CPP_OUT-NEXT:   *v209 = v206;
+# CPP_OUT-NEXT:   v210 = 9;
+# CPP_OUT-NEXT:   v211 = 106;
+# CPP_OUT-NEXT:   v212 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v213 = v212 + v210;
+# CPP_OUT-NEXT:   v214 = (int8_t*) v213;
+# CPP_OUT-NEXT:   *v214 = v211;
+# CPP_OUT-NEXT:   v215 = 10;
+# CPP_OUT-NEXT:   v216 = 107;
+# CPP_OUT-NEXT:   v217 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v218 = v217 + v215;
+# CPP_OUT-NEXT:   v219 = (int8_t*) v218;
+# CPP_OUT-NEXT:   *v219 = v216;
+# CPP_OUT-NEXT:   v220 = 11;
+# CPP_OUT-NEXT:   v221 = 108;
+# CPP_OUT-NEXT:   v222 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v223 = v222 + v220;
+# CPP_OUT-NEXT:   v224 = (int8_t*) v223;
+# CPP_OUT-NEXT:   *v224 = v221;
+# CPP_OUT-NEXT:   v225 = 12;
+# CPP_OUT-NEXT:   v226 = 109;
+# CPP_OUT-NEXT:   v227 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v228 = v227 + v225;
+# CPP_OUT-NEXT:   v229 = (int8_t*) v228;
+# CPP_OUT-NEXT:   *v229 = v226;
+# CPP_OUT-NEXT:   v230 = 13;
+# CPP_OUT-NEXT:   v231 = 110;
+# CPP_OUT-NEXT:   v232 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v233 = v232 + v230;
+# CPP_OUT-NEXT:   v234 = (int8_t*) v233;
+# CPP_OUT-NEXT:   *v234 = v231;
+# CPP_OUT-NEXT:   v235 = 14;
+# CPP_OUT-NEXT:   v236 = 111;
+# CPP_OUT-NEXT:   v237 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v238 = v237 + v235;
+# CPP_OUT-NEXT:   v239 = (int8_t*) v238;
+# CPP_OUT-NEXT:   *v239 = v236;
+# CPP_OUT-NEXT:   v240 = 15;
+# CPP_OUT-NEXT:   v241 = 112;
+# CPP_OUT-NEXT:   v242 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v243 = v242 + v240;
+# CPP_OUT-NEXT:   v244 = (int8_t*) v243;
+# CPP_OUT-NEXT:   *v244 = v241;
+# CPP_OUT-NEXT:   v245 = 0;
+# CPP_OUT-NEXT:   v246 = 16;
+# CPP_OUT-NEXT:   v247 = (uint64_t) v164;
+# CPP_OUT-NEXT:   v248 = v247 + v246;
+# CPP_OUT-NEXT:   v249 = (int8_t*) v248;
+# CPP_OUT-NEXT:   *v249 = v245;
+# CPP_OUT-NEXT:   v250 = (int8_t*) v6.circc_array_elements;
+# CPP_OUT-NEXT:   v251 = 0;
+# CPP_OUT-NEXT:   v252 = 90;
+# CPP_OUT-NEXT:   v253 = (uint64_t) v250;
+# CPP_OUT-NEXT:   v254 = v253 + v251;
+# CPP_OUT-NEXT:   v255 = (int8_t*) v254;
+# CPP_OUT-NEXT:   *v255 = v252;
+# CPP_OUT-NEXT:   v256 = 0;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v258 = &v257;
+# CPP_OUT-NEXT:   v259 = 1;
+# CPP_OUT-NEXT:   v260 = 257;
+# CPP_OUT-NEXT:   v261 = 1;
+# CPP_OUT-NEXT:   v257 = v259;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label2:
+# CPP_OUT-NEXT:   v262 = v257;
+# CPP_OUT-NEXT:   v263 = v262 < v260;
+# CPP_OUT-NEXT:   if (v263) {
+# CPP_OUT-NEXT:     goto label3;
+# CPP_OUT-NEXT:   } else {
+# CPP_OUT-NEXT:     goto label5;
+# CPP_OUT-NEXT:   }
+# CPP_OUT-NEXT: label3:
+# CPP_OUT-NEXT:   v264 = v257;
+# CPP_OUT-NEXT:   v265 = (uint64_t) v250;
+# CPP_OUT-NEXT:   v266 = v265 + v264;
+# CPP_OUT-NEXT:   v267 = (int8_t*) v266;
+# CPP_OUT-NEXT:   *v267 = v256;
+# CPP_OUT-NEXT:   goto label4;
+# CPP_OUT-NEXT: label4:
+# CPP_OUT-NEXT:   v268 = v257;
+# CPP_OUT-NEXT:   v269 = v268 + v261;
+# CPP_OUT-NEXT:   v257 = v269;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label5:
+# CPP_OUT-NEXT:   v270 = (int8_t*) v3;
+# CPP_OUT-NEXT:   v271 = 15;
+# CPP_OUT-NEXT:   v272 = 6;
+# CPP_OUT-NEXT:   v273 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v270, v271, v272, v273);
+# CPP_OUT-NEXT:   v274 = (int8_t*) v4.circc_array_elements;
+# CPP_OUT-NEXT:   v275 = 16;
+# CPP_OUT-NEXT:   v276 = 7;
+# CPP_OUT-NEXT:   v277 = 16;
+# CPP_OUT-NEXT:   strings_probe_s8(v274, v275, v276, v277);
+# CPP_OUT-NEXT:   v278 = (int8_t*) v5.circc_array_elements;
+# CPP_OUT-NEXT:   v279 = 17;
+# CPP_OUT-NEXT:   v280 = 8;
+# CPP_OUT-NEXT:   v281 = 16;
+# CPP_OUT-NEXT:   strings_probe_s8(v278, v279, v280, v281);
+# CPP_OUT-NEXT:   v282 = (int8_t*) v6.circc_array_elements;
+# CPP_OUT-NEXT:   v283 = 257;
+# CPP_OUT-NEXT:   v284 = 9;
+# CPP_OUT-NEXT:   v285 = 16;
+# CPP_OUT-NEXT:   strings_probe_s8(v282, v283, v284, v285);
+# CPP_OUT-NEXT:   v286 = 9;
+# CPP_OUT-NEXT:   v287 = 256;
+# CPP_OUT-NEXT:   v288 = (int8_t*) v6.circc_array_elements;
+# CPP_OUT-NEXT:   v289 = (uint64_t) v288;
+# CPP_OUT-NEXT:   v290 = (uint64_t) v287;
+# CPP_OUT-NEXT:   v291 = v289 + v290;
+# CPP_OUT-NEXT:   v292 = (int8_t*) v291;
+# CPP_OUT-NEXT:   *v292 = v286;
+# CPP_OUT-NEXT:   v293 = 15;
+# CPP_OUT-NEXT:   v294 = 16;
+# CPP_OUT-NEXT:   v295 = v293 + v294;
+# CPP_OUT-NEXT:   v296 = 17;
+# CPP_OUT-NEXT:   v297 = v295 + v296;
+# CPP_OUT-NEXT:   v298 = (uint32_t) v297;
+# CPP_OUT-NEXT:   v299 = v298 <= 2147483647 ? (int32_t) v298 : -1 - (int32_t) ((uint32_t) (~v298));
+# CPP_OUT-NEXT:   v300 = 0;
+# CPP_OUT-NEXT:   v301 = (int8_t*) v6.circc_array_elements;
+# CPP_OUT-NEXT:   v302 = (uint64_t) v301;
+# CPP_OUT-NEXT:   v303 = (uint64_t) v300;
+# CPP_OUT-NEXT:   v304 = v302 + v303;
+# CPP_OUT-NEXT:   v305 = (int8_t*) v304;
+# CPP_OUT-NEXT:   v306 = *v305;
+# CPP_OUT-NEXT:   v307 = (uint32_t) v306;
+# CPP_OUT-NEXT:   v308 = v307 <= 2147483647 ? (int32_t) v307 : -1 - (int32_t) ((uint32_t) (~v307));
+# CPP_OUT-NEXT:   v309 = (uint32_t) v299;
+# CPP_OUT-NEXT:   v310 = (uint32_t) v308;
+# CPP_OUT-NEXT:   v311 = v309 + v310;
+# CPP_OUT-NEXT:   v312 = v311 <= 2147483647 ? (int32_t) v311 : -1 - (int32_t) ((uint32_t) (~v311));
+# CPP_OUT-NEXT:   v313 = 256;
+# CPP_OUT-NEXT:   v314 = (int8_t*) v6.circc_array_elements;
+# CPP_OUT-NEXT:   v315 = (uint64_t) v314;
+# CPP_OUT-NEXT:   v316 = (uint64_t) v313;
+# CPP_OUT-NEXT:   v317 = v315 + v316;
+# CPP_OUT-NEXT:   v318 = (int8_t*) v317;
+# CPP_OUT-NEXT:   v319 = *v318;
+# CPP_OUT-NEXT:   v320 = (uint32_t) v319;
+# CPP_OUT-NEXT:   v321 = v320 <= 2147483647 ? (int32_t) v320 : -1 - (int32_t) ((uint32_t) (~v320));
+# CPP_OUT-NEXT:   v322 = (uint32_t) v312;
+# CPP_OUT-NEXT:   v323 = (uint32_t) v321;
+# CPP_OUT-NEXT:   v324 = v322 + v323;
+# CPP_OUT-NEXT:   v325 = v324 <= 2147483647 ? (int32_t) v324 : -1 - (int32_t) ((uint32_t) (~v324));
+# CPP_OUT-NEXT:   v1 = v325;
+# CPP_OUT-NEXT:   v326 = v1;
+# CPP_OUT-NEXT:   return v326;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int32_t strings_globals(int32_t v1) {
+# CPP_OUT-NEXT:   int32_t v2;
+# CPP_OUT-NEXT:   int32_t* v3;
+# CPP_OUT-NEXT:   int32_t v4;
+# CPP_OUT-NEXT:   int32_t* v5;
+# CPP_OUT-NEXT:   int8_t* v6;
+# CPP_OUT-NEXT:   uint64_t v7;
+# CPP_OUT-NEXT:   int32_t v8;
+# CPP_OUT-NEXT:   int32_t v9;
+# CPP_OUT-NEXT:   uint8_t* v10;
+# CPP_OUT-NEXT:   uint64_t v11;
+# CPP_OUT-NEXT:   int32_t v12;
+# CPP_OUT-NEXT:   int32_t v13;
+# CPP_OUT-NEXT:   int64_t v14;
+# CPP_OUT-NEXT:   int8_t* v15;
+# CPP_OUT-NEXT:   uint64_t v16;
+# CPP_OUT-NEXT:   uint64_t v17;
+# CPP_OUT-NEXT:   uint64_t v18;
+# CPP_OUT-NEXT:   int8_t* v19;
+# CPP_OUT-NEXT:   int8_t v20;
+# CPP_OUT-NEXT:   uint32_t v21;
+# CPP_OUT-NEXT:   int32_t v22;
+# CPP_OUT-NEXT:   int32_t v23;
+# CPP_OUT-NEXT:   uint32_t v24;
+# CPP_OUT-NEXT:   uint32_t v25;
+# CPP_OUT-NEXT:   uint32_t v26;
+# CPP_OUT-NEXT:   int32_t v27;
+# CPP_OUT-NEXT:   uint8_t v28;
+# CPP_OUT-NEXT:   int8_t v29;
+# CPP_OUT-NEXT:   int64_t v30;
+# CPP_OUT-NEXT:   int8_t* v31;
+# CPP_OUT-NEXT:   uint64_t v32;
+# CPP_OUT-NEXT:   uint64_t v33;
+# CPP_OUT-NEXT:   uint64_t v34;
+# CPP_OUT-NEXT:   int8_t* v35;
+# CPP_OUT-NEXT:   int64_t v36;
+# CPP_OUT-NEXT:   int8_t* v37;
+# CPP_OUT-NEXT:   uint64_t v38;
+# CPP_OUT-NEXT:   uint64_t v39;
+# CPP_OUT-NEXT:   uint64_t v40;
+# CPP_OUT-NEXT:   int8_t* v41;
+# CPP_OUT-NEXT:   int8_t v42;
+# CPP_OUT-NEXT:   uint32_t v43;
+# CPP_OUT-NEXT:   int32_t v44;
+# CPP_OUT-NEXT:   int64_t v45;
+# CPP_OUT-NEXT:   int8_t* v46;
+# CPP_OUT-NEXT:   uint64_t v47;
+# CPP_OUT-NEXT:   uint64_t v48;
+# CPP_OUT-NEXT:   uint64_t v49;
+# CPP_OUT-NEXT:   int8_t* v50;
+# CPP_OUT-NEXT:   int8_t v51;
+# CPP_OUT-NEXT:   uint32_t v52;
+# CPP_OUT-NEXT:   int32_t v53;
+# CPP_OUT-NEXT:   uint32_t v54;
+# CPP_OUT-NEXT:   uint32_t v55;
+# CPP_OUT-NEXT:   uint32_t v56;
+# CPP_OUT-NEXT:   int32_t v57;
+# CPP_OUT-NEXT:   int64_t v58;
+# CPP_OUT-NEXT:   uint8_t* v59;
+# CPP_OUT-NEXT:   uint64_t v60;
+# CPP_OUT-NEXT:   uint64_t v61;
+# CPP_OUT-NEXT:   uint64_t v62;
+# CPP_OUT-NEXT:   uint8_t* v63;
+# CPP_OUT-NEXT:   uint8_t v64;
+# CPP_OUT-NEXT:   uint32_t v65;
+# CPP_OUT-NEXT:   int32_t v66;
+# CPP_OUT-NEXT:   uint32_t v67;
+# CPP_OUT-NEXT:   uint32_t v68;
+# CPP_OUT-NEXT:   uint32_t v69;
+# CPP_OUT-NEXT:   int32_t v70;
+# CPP_OUT-NEXT:   int32_t* v71;
+# CPP_OUT-NEXT:   int32_t v72;
+# CPP_OUT-NEXT:   uint32_t v73;
+# CPP_OUT-NEXT:   uint32_t v74;
+# CPP_OUT-NEXT:   uint32_t v75;
+# CPP_OUT-NEXT:   int32_t v76;
+# CPP_OUT-NEXT:   int32_t v77;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v3 = &v2;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v5 = &v4;
+# CPP_OUT-NEXT:   v2 = v1;
+# CPP_OUT-NEXT:   v6 = (int8_t*) strings_external_s8;
+# CPP_OUT-NEXT:   v7 = 5;
+# CPP_OUT-NEXT:   v8 = 10;
+# CPP_OUT-NEXT:   v9 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v6, v7, v8, v9);
+# CPP_OUT-NEXT:   v10 = (uint8_t*) strings_external_u8;
+# CPP_OUT-NEXT:   v11 = 5;
+# CPP_OUT-NEXT:   v12 = 10;
+# CPP_OUT-NEXT:   v13 = 1;
+# CPP_OUT-NEXT:   strings_probe_u8(v10, v11, v12, v13);
+# CPP_OUT-NEXT:   v14 = 7;
+# CPP_OUT-NEXT:   v15 = (int8_t*) strings_global_mut;
+# CPP_OUT-NEXT:   v16 = (uint64_t) v15;
+# CPP_OUT-NEXT:   v17 = (uint64_t) v14;
+# CPP_OUT-NEXT:   v18 = v16 + v17;
+# CPP_OUT-NEXT:   v19 = (int8_t*) v18;
+# CPP_OUT-NEXT:   v20 = *v19;
+# CPP_OUT-NEXT:   v21 = (uint32_t) v20;
+# CPP_OUT-NEXT:   v22 = v21 <= 2147483647 ? (int32_t) v21 : -1 - (int32_t) ((uint32_t) (~v21));
+# CPP_OUT-NEXT:   v23 = v2;
+# CPP_OUT-NEXT:   v24 = (uint32_t) v22;
+# CPP_OUT-NEXT:   v25 = (uint32_t) v23;
+# CPP_OUT-NEXT:   v26 = v24 + v25;
+# CPP_OUT-NEXT:   v27 = v26 <= 2147483647 ? (int32_t) v26 : -1 - (int32_t) ((uint32_t) (~v26));
+# CPP_OUT-NEXT:   v28 = (uint8_t) v27;
+# CPP_OUT-NEXT:   v29 = v28 <= 127 ? (int8_t) v28 : -1 - (int8_t) ((uint8_t) (~v28));
+# CPP_OUT-NEXT:   v30 = 7;
+# CPP_OUT-NEXT:   v31 = (int8_t*) strings_global_mut;
+# CPP_OUT-NEXT:   v32 = (uint64_t) v31;
+# CPP_OUT-NEXT:   v33 = (uint64_t) v30;
+# CPP_OUT-NEXT:   v34 = v32 + v33;
+# CPP_OUT-NEXT:   v35 = (int8_t*) v34;
+# CPP_OUT-NEXT:   *v35 = v29;
+# CPP_OUT-NEXT:   v36 = 7;
+# CPP_OUT-NEXT:   v37 = (int8_t*) strings_global_mut;
+# CPP_OUT-NEXT:   v38 = (uint64_t) v37;
+# CPP_OUT-NEXT:   v39 = (uint64_t) v36;
+# CPP_OUT-NEXT:   v40 = v38 + v39;
+# CPP_OUT-NEXT:   v41 = (int8_t*) v40;
+# CPP_OUT-NEXT:   v42 = *v41;
+# CPP_OUT-NEXT:   v43 = (uint32_t) v42;
+# CPP_OUT-NEXT:   v44 = v43 <= 2147483647 ? (int32_t) v43 : -1 - (int32_t) ((uint32_t) (~v43));
+# CPP_OUT-NEXT:   v45 = 2;
+# CPP_OUT-NEXT:   v46 = (int8_t*) strings_external_s8;
+# CPP_OUT-NEXT:   v47 = (uint64_t) v46;
+# CPP_OUT-NEXT:   v48 = (uint64_t) v45;
+# CPP_OUT-NEXT:   v49 = v47 + v48;
+# CPP_OUT-NEXT:   v50 = (int8_t*) v49;
+# CPP_OUT-NEXT:   v51 = *v50;
+# CPP_OUT-NEXT:   v52 = (uint32_t) v51;
+# CPP_OUT-NEXT:   v53 = v52 <= 2147483647 ? (int32_t) v52 : -1 - (int32_t) ((uint32_t) (~v52));
+# CPP_OUT-NEXT:   v54 = (uint32_t) v44;
+# CPP_OUT-NEXT:   v55 = (uint32_t) v53;
+# CPP_OUT-NEXT:   v56 = v54 + v55;
+# CPP_OUT-NEXT:   v57 = v56 <= 2147483647 ? (int32_t) v56 : -1 - (int32_t) ((uint32_t) (~v56));
+# CPP_OUT-NEXT:   v58 = 3;
+# CPP_OUT-NEXT:   v59 = (uint8_t*) strings_external_u8;
+# CPP_OUT-NEXT:   v60 = (uint64_t) v59;
+# CPP_OUT-NEXT:   v61 = (uint64_t) v58;
+# CPP_OUT-NEXT:   v62 = v60 + v61;
+# CPP_OUT-NEXT:   v63 = (uint8_t*) v62;
+# CPP_OUT-NEXT:   v64 = *v63;
+# CPP_OUT-NEXT:   v65 = (uint32_t) v64;
+# CPP_OUT-NEXT:   v66 = v65 <= 2147483647 ? (int32_t) v65 : -1 - (int32_t) ((uint32_t) (~v65));
+# CPP_OUT-NEXT:   v67 = (uint32_t) v57;
+# CPP_OUT-NEXT:   v68 = (uint32_t) v66;
+# CPP_OUT-NEXT:   v69 = v67 + v68;
+# CPP_OUT-NEXT:   v70 = v69 <= 2147483647 ? (int32_t) v69 : -1 - (int32_t) ((uint32_t) (~v69));
+# CPP_OUT-NEXT:   v71 = &circc_string_0;
+# CPP_OUT-NEXT:   v72 = circc_string_0;
+# CPP_OUT-NEXT:   v73 = (uint32_t) v70;
+# CPP_OUT-NEXT:   v74 = (uint32_t) v72;
+# CPP_OUT-NEXT:   v75 = v73 + v74;
+# CPP_OUT-NEXT:   v76 = v75 <= 2147483647 ? (int32_t) v75 : -1 - (int32_t) ((uint32_t) (~v75));
+# CPP_OUT-NEXT:   v4 = v76;
+# CPP_OUT-NEXT:   v77 = v4;
+# CPP_OUT-NEXT:   return v77;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int32_t strings_loop(int32_t v1) {
+# CPP_OUT-NEXT:   int32_t v2;
+# CPP_OUT-NEXT:   int32_t* v3;
+# CPP_OUT-NEXT:   int8_t v4[8];
+# CPP_OUT-NEXT:   uint64_t v5;
+# CPP_OUT-NEXT:   uint64_t* v6;
+# CPP_OUT-NEXT:   int32_t v7;
+# CPP_OUT-NEXT:   int32_t* v8;
+# CPP_OUT-NEXT:   int32_t v9;
+# CPP_OUT-NEXT:   int32_t* v10;
+# CPP_OUT-NEXT:   int32_t v11;
+# CPP_OUT-NEXT:   int32_t* v12;
+# CPP_OUT-NEXT:   int32_t v13;
+# CPP_OUT-NEXT:   int32_t v14;
+# CPP_OUT-NEXT:   int32_t v15;
+# CPP_OUT-NEXT:   int32_t v16;
+# CPP_OUT-NEXT:   bool v17;
+# CPP_OUT-NEXT:   int8_t* v18;
+# CPP_OUT-NEXT:   uint64_t v19;
+# CPP_OUT-NEXT:   int8_t v20;
+# CPP_OUT-NEXT:   uint64_t v21;
+# CPP_OUT-NEXT:   uint64_t v22;
+# CPP_OUT-NEXT:   int8_t* v23;
+# CPP_OUT-NEXT:   uint64_t v24;
+# CPP_OUT-NEXT:   int8_t v25;
+# CPP_OUT-NEXT:   uint64_t v26;
+# CPP_OUT-NEXT:   uint64_t v27;
+# CPP_OUT-NEXT:   int8_t* v28;
+# CPP_OUT-NEXT:   uint64_t v29;
+# CPP_OUT-NEXT:   int8_t v30;
+# CPP_OUT-NEXT:   uint64_t v31;
+# CPP_OUT-NEXT:   uint64_t v32;
+# CPP_OUT-NEXT:   int8_t* v33;
+# CPP_OUT-NEXT:   int8_t v34;
+# CPP_OUT-NEXT:   uint64_t v35;
+# CPP_OUT-NEXT:   uint64_t v36;
+# CPP_OUT-NEXT:   uint64_t v37;
+# CPP_OUT-NEXT:   uint64_t v38;
+# CPP_OUT-NEXT:   bool v39;
+# CPP_OUT-NEXT:   uint64_t v40;
+# CPP_OUT-NEXT:   uint64_t v41;
+# CPP_OUT-NEXT:   uint64_t v42;
+# CPP_OUT-NEXT:   int8_t* v43;
+# CPP_OUT-NEXT:   uint64_t v44;
+# CPP_OUT-NEXT:   uint64_t v45;
+# CPP_OUT-NEXT:   int8_t* v46;
+# CPP_OUT-NEXT:   uint64_t v47;
+# CPP_OUT-NEXT:   int32_t v48;
+# CPP_OUT-NEXT:   int32_t v49;
+# CPP_OUT-NEXT:   int64_t v50;
+# CPP_OUT-NEXT:   int8_t* v51;
+# CPP_OUT-NEXT:   uint64_t v52;
+# CPP_OUT-NEXT:   uint64_t v53;
+# CPP_OUT-NEXT:   uint64_t v54;
+# CPP_OUT-NEXT:   int8_t* v55;
+# CPP_OUT-NEXT:   int8_t v56;
+# CPP_OUT-NEXT:   uint32_t v57;
+# CPP_OUT-NEXT:   int32_t v58;
+# CPP_OUT-NEXT:   int64_t v59;
+# CPP_OUT-NEXT:   int8_t* v60;
+# CPP_OUT-NEXT:   uint64_t v61;
+# CPP_OUT-NEXT:   uint64_t v62;
+# CPP_OUT-NEXT:   uint64_t v63;
+# CPP_OUT-NEXT:   int8_t* v64;
+# CPP_OUT-NEXT:   int8_t v65;
+# CPP_OUT-NEXT:   uint32_t v66;
+# CPP_OUT-NEXT:   int32_t v67;
+# CPP_OUT-NEXT:   uint32_t v68;
+# CPP_OUT-NEXT:   uint32_t v69;
+# CPP_OUT-NEXT:   uint32_t v70;
+# CPP_OUT-NEXT:   int32_t v71;
+# CPP_OUT-NEXT:   int64_t v72;
+# CPP_OUT-NEXT:   int8_t* v73;
+# CPP_OUT-NEXT:   uint64_t v74;
+# CPP_OUT-NEXT:   uint64_t v75;
+# CPP_OUT-NEXT:   uint64_t v76;
+# CPP_OUT-NEXT:   int8_t* v77;
+# CPP_OUT-NEXT:   int8_t v78;
+# CPP_OUT-NEXT:   uint32_t v79;
+# CPP_OUT-NEXT:   int32_t v80;
+# CPP_OUT-NEXT:   uint32_t v81;
+# CPP_OUT-NEXT:   uint32_t v82;
+# CPP_OUT-NEXT:   uint32_t v83;
+# CPP_OUT-NEXT:   int32_t v84;
+# CPP_OUT-NEXT:   int32_t v85;
+# CPP_OUT-NEXT:   uint32_t v86;
+# CPP_OUT-NEXT:   uint32_t v87;
+# CPP_OUT-NEXT:   uint32_t v88;
+# CPP_OUT-NEXT:   int32_t v89;
+# CPP_OUT-NEXT:   int8_t v90;
+# CPP_OUT-NEXT:   int64_t v91;
+# CPP_OUT-NEXT:   int8_t* v92;
+# CPP_OUT-NEXT:   uint64_t v93;
+# CPP_OUT-NEXT:   uint64_t v94;
+# CPP_OUT-NEXT:   uint64_t v95;
+# CPP_OUT-NEXT:   int8_t* v96;
+# CPP_OUT-NEXT:   int8_t v97;
+# CPP_OUT-NEXT:   int64_t v98;
+# CPP_OUT-NEXT:   int8_t* v99;
+# CPP_OUT-NEXT:   uint64_t v100;
+# CPP_OUT-NEXT:   uint64_t v101;
+# CPP_OUT-NEXT:   uint64_t v102;
+# CPP_OUT-NEXT:   int8_t* v103;
+# CPP_OUT-NEXT:   int32_t v104;
+# CPP_OUT-NEXT:   uint32_t v105;
+# CPP_OUT-NEXT:   uint32_t v106;
+# CPP_OUT-NEXT:   uint32_t v107;
+# CPP_OUT-NEXT:   int32_t v108;
+# CPP_OUT-NEXT:   int32_t v109;
+# CPP_OUT-NEXT:   int32_t v110;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v3 = &v2;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v6 = &v5;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v8 = &v7;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v10 = &v9;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v12 = &v11;
+# CPP_OUT-NEXT:   v7 = v1;
+# CPP_OUT-NEXT:   v13 = 0;
+# CPP_OUT-NEXT:   v11 = v13;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label2:
+# CPP_OUT-NEXT:   v14 = 0;
+# CPP_OUT-NEXT:   v2 = v14;
+# CPP_OUT-NEXT:   goto label3;
+# CPP_OUT-NEXT: label3:
+# CPP_OUT-NEXT:   v15 = v2;
+# CPP_OUT-NEXT:   v16 = v7;
+# CPP_OUT-NEXT:   v17 = v15 < v16;
+# CPP_OUT-NEXT:   if (v17) {
+# CPP_OUT-NEXT:     goto label4;
+# CPP_OUT-NEXT:   } else {
+# CPP_OUT-NEXT:     goto label12;
+# CPP_OUT-NEXT:   }
+# CPP_OUT-NEXT: label4:
+# CPP_OUT-NEXT:   goto label5;
+# CPP_OUT-NEXT: label5:
+# CPP_OUT-NEXT:   v18 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v19 = 0;
+# CPP_OUT-NEXT:   v20 = 65;
+# CPP_OUT-NEXT:   v21 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v22 = v21 + v19;
+# CPP_OUT-NEXT:   v23 = (int8_t*) v22;
+# CPP_OUT-NEXT:   *v23 = v20;
+# CPP_OUT-NEXT:   v24 = 1;
+# CPP_OUT-NEXT:   v25 = 0;
+# CPP_OUT-NEXT:   v26 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v27 = v26 + v24;
+# CPP_OUT-NEXT:   v28 = (int8_t*) v27;
+# CPP_OUT-NEXT:   *v28 = v25;
+# CPP_OUT-NEXT:   v29 = 2;
+# CPP_OUT-NEXT:   v30 = 66;
+# CPP_OUT-NEXT:   v31 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v32 = v31 + v29;
+# CPP_OUT-NEXT:   v33 = (int8_t*) v32;
+# CPP_OUT-NEXT:   *v33 = v30;
+# CPP_OUT-NEXT:   v34 = 0;
+# CPP_OUT-NEXT:   v35 = 3;
+# CPP_OUT-NEXT:   v36 = 8;
+# CPP_OUT-NEXT:   v37 = 1;
+# CPP_OUT-NEXT:   v5 = v35;
+# CPP_OUT-NEXT:   goto label6;
+# CPP_OUT-NEXT: label6:
+# CPP_OUT-NEXT:   v38 = v5;
+# CPP_OUT-NEXT:   v39 = v38 < v36;
+# CPP_OUT-NEXT:   if (v39) {
+# CPP_OUT-NEXT:     goto label7;
+# CPP_OUT-NEXT:   } else {
+# CPP_OUT-NEXT:     goto label9;
+# CPP_OUT-NEXT:   }
+# CPP_OUT-NEXT: label7:
+# CPP_OUT-NEXT:   v40 = v5;
+# CPP_OUT-NEXT:   v41 = (uint64_t) v18;
+# CPP_OUT-NEXT:   v42 = v41 + v40;
+# CPP_OUT-NEXT:   v43 = (int8_t*) v42;
+# CPP_OUT-NEXT:   *v43 = v34;
+# CPP_OUT-NEXT:   goto label8;
+# CPP_OUT-NEXT: label8:
+# CPP_OUT-NEXT:   v44 = v5;
+# CPP_OUT-NEXT:   v45 = v44 + v37;
+# CPP_OUT-NEXT:   v5 = v45;
+# CPP_OUT-NEXT:   goto label6;
+# CPP_OUT-NEXT: label9:
+# CPP_OUT-NEXT:   v46 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v47 = 8;
+# CPP_OUT-NEXT:   v48 = 3;
+# CPP_OUT-NEXT:   v49 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v46, v47, v48, v49);
+# CPP_OUT-NEXT:   v50 = 0;
+# CPP_OUT-NEXT:   v51 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v52 = (uint64_t) v51;
+# CPP_OUT-NEXT:   v53 = (uint64_t) v50;
+# CPP_OUT-NEXT:   v54 = v52 + v53;
+# CPP_OUT-NEXT:   v55 = (int8_t*) v54;
+# CPP_OUT-NEXT:   v56 = *v55;
+# CPP_OUT-NEXT:   v57 = (uint32_t) v56;
+# CPP_OUT-NEXT:   v58 = v57 <= 2147483647 ? (int32_t) v57 : -1 - (int32_t) ((uint32_t) (~v57));
+# CPP_OUT-NEXT:   v59 = 2;
+# CPP_OUT-NEXT:   v60 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v61 = (uint64_t) v60;
+# CPP_OUT-NEXT:   v62 = (uint64_t) v59;
+# CPP_OUT-NEXT:   v63 = v61 + v62;
+# CPP_OUT-NEXT:   v64 = (int8_t*) v63;
+# CPP_OUT-NEXT:   v65 = *v64;
+# CPP_OUT-NEXT:   v66 = (uint32_t) v65;
+# CPP_OUT-NEXT:   v67 = v66 <= 2147483647 ? (int32_t) v66 : -1 - (int32_t) ((uint32_t) (~v66));
+# CPP_OUT-NEXT:   v68 = (uint32_t) v58;
+# CPP_OUT-NEXT:   v69 = (uint32_t) v67;
+# CPP_OUT-NEXT:   v70 = v68 + v69;
+# CPP_OUT-NEXT:   v71 = v70 <= 2147483647 ? (int32_t) v70 : -1 - (int32_t) ((uint32_t) (~v70));
+# CPP_OUT-NEXT:   v72 = 7;
+# CPP_OUT-NEXT:   v73 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v74 = (uint64_t) v73;
+# CPP_OUT-NEXT:   v75 = (uint64_t) v72;
+# CPP_OUT-NEXT:   v76 = v74 + v75;
+# CPP_OUT-NEXT:   v77 = (int8_t*) v76;
+# CPP_OUT-NEXT:   v78 = *v77;
+# CPP_OUT-NEXT:   v79 = (uint32_t) v78;
+# CPP_OUT-NEXT:   v80 = v79 <= 2147483647 ? (int32_t) v79 : -1 - (int32_t) ((uint32_t) (~v79));
+# CPP_OUT-NEXT:   v81 = (uint32_t) v71;
+# CPP_OUT-NEXT:   v82 = (uint32_t) v80;
+# CPP_OUT-NEXT:   v83 = v81 + v82;
+# CPP_OUT-NEXT:   v84 = v83 <= 2147483647 ? (int32_t) v83 : -1 - (int32_t) ((uint32_t) (~v83));
+# CPP_OUT-NEXT:   v85 = v11;
+# CPP_OUT-NEXT:   v86 = (uint32_t) v85;
+# CPP_OUT-NEXT:   v87 = (uint32_t) v84;
+# CPP_OUT-NEXT:   v88 = v86 + v87;
+# CPP_OUT-NEXT:   v89 = v88 <= 2147483647 ? (int32_t) v88 : -1 - (int32_t) ((uint32_t) (~v88));
+# CPP_OUT-NEXT:   v11 = v89;
+# CPP_OUT-NEXT:   v90 = 99;
+# CPP_OUT-NEXT:   v91 = 0;
+# CPP_OUT-NEXT:   v92 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v93 = (uint64_t) v92;
+# CPP_OUT-NEXT:   v94 = (uint64_t) v91;
+# CPP_OUT-NEXT:   v95 = v93 + v94;
+# CPP_OUT-NEXT:   v96 = (int8_t*) v95;
+# CPP_OUT-NEXT:   *v96 = v90;
+# CPP_OUT-NEXT:   v97 = 77;
+# CPP_OUT-NEXT:   v98 = 7;
+# CPP_OUT-NEXT:   v99 = (int8_t*) v4;
+# CPP_OUT-NEXT:   v100 = (uint64_t) v99;
+# CPP_OUT-NEXT:   v101 = (uint64_t) v98;
+# CPP_OUT-NEXT:   v102 = v100 + v101;
+# CPP_OUT-NEXT:   v103 = (int8_t*) v102;
+# CPP_OUT-NEXT:   *v103 = v97;
+# CPP_OUT-NEXT:   goto label10;
+# CPP_OUT-NEXT: label10:
+# CPP_OUT-NEXT:   goto label11;
+# CPP_OUT-NEXT: label11:
+# CPP_OUT-NEXT:   v104 = v2;
+# CPP_OUT-NEXT:   v105 = (uint32_t) v104;
+# CPP_OUT-NEXT:   v106 = 1;
+# CPP_OUT-NEXT:   v107 = v105 + v106;
+# CPP_OUT-NEXT:   v108 = v107 <= 2147483647 ? (int32_t) v107 : -1 - (int32_t) ((uint32_t) (~v107));
+# CPP_OUT-NEXT:   v2 = v108;
+# CPP_OUT-NEXT:   goto label3;
+# CPP_OUT-NEXT: label12:
+# CPP_OUT-NEXT:   goto label13;
+# CPP_OUT-NEXT: label13:
+# CPP_OUT-NEXT:   v109 = v11;
+# CPP_OUT-NEXT:   v9 = v109;
+# CPP_OUT-NEXT:   v110 = v9;
+# CPP_OUT-NEXT:   return v110;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int8_t* strings_literal_a() {
+# CPP_OUT-NEXT:   int8_t* v1;
+# CPP_OUT-NEXT:   int8_t** v2;
+# CPP_OUT-NEXT:   int8_t* v3;
+# CPP_OUT-NEXT:   int8_t* v4;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   v3 = (int8_t*) circc_string_1;
+# CPP_OUT-NEXT:   v1 = v3;
+# CPP_OUT-NEXT:   v4 = v1;
+# CPP_OUT-NEXT:   return v4;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int8_t* strings_literal_b() {
+# CPP_OUT-NEXT:   int8_t* v1;
+# CPP_OUT-NEXT:   int8_t** v2;
+# CPP_OUT-NEXT:   int8_t* v3;
+# CPP_OUT-NEXT:   int8_t* v4;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   v3 = (int8_t*) circc_string_1;
+# CPP_OUT-NEXT:   v1 = v3;
+# CPP_OUT-NEXT:   v4 = v1;
+# CPP_OUT-NEXT:   return v4;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int8_t* strings_literal_other() {
+# CPP_OUT-NEXT:   int8_t* v1;
+# CPP_OUT-NEXT:   int8_t** v2;
+# CPP_OUT-NEXT:   int8_t* v3;
+# CPP_OUT-NEXT:   int8_t* v4;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   v3 = (int8_t*) circc_string_1;
+# CPP_OUT-NEXT:   v1 = v3;
+# CPP_OUT-NEXT:   v4 = v1;
+# CPP_OUT-NEXT:   return v4;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int32_t strings_literals() {
+# CPP_OUT-NEXT:   int32_t v1;
+# CPP_OUT-NEXT:   int32_t* v2;
+# CPP_OUT-NEXT:   int8_t* v3;
+# CPP_OUT-NEXT:   uint64_t v4;
+# CPP_OUT-NEXT:   int32_t v5;
+# CPP_OUT-NEXT:   int32_t v6;
+# CPP_OUT-NEXT:   int8_t* v7;
+# CPP_OUT-NEXT:   uint64_t v8;
+# CPP_OUT-NEXT:   int32_t v9;
+# CPP_OUT-NEXT:   int32_t v10;
+# CPP_OUT-NEXT:   int8_t* v11;
+# CPP_OUT-NEXT:   uint64_t v12;
+# CPP_OUT-NEXT:   int32_t v13;
+# CPP_OUT-NEXT:   int32_t v14;
+# CPP_OUT-NEXT:   int8_t* v15;
+# CPP_OUT-NEXT:   uint64_t v16;
+# CPP_OUT-NEXT:   int32_t v17;
+# CPP_OUT-NEXT:   int32_t v18;
+# CPP_OUT-NEXT:   int8_t* v19;
+# CPP_OUT-NEXT:   uint64_t v20;
+# CPP_OUT-NEXT:   int32_t v21;
+# CPP_OUT-NEXT:   int32_t v22;
+# CPP_OUT-NEXT:   int8_t* v23;
+# CPP_OUT-NEXT:   uint64_t v24;
+# CPP_OUT-NEXT:   int32_t v25;
+# CPP_OUT-NEXT:   int32_t v26;
+# CPP_OUT-NEXT:   int8_t* v27;
+# CPP_OUT-NEXT:   uint64_t v28;
+# CPP_OUT-NEXT:   int32_t v29;
+# CPP_OUT-NEXT:   int32_t v30;
+# CPP_OUT-NEXT:   int32_t v31;
+# CPP_OUT-NEXT:   int32_t v32;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   v3 = (int8_t*) circc_string_2;
+# CPP_OUT-NEXT:   v4 = 1;
+# CPP_OUT-NEXT:   v5 = 1;
+# CPP_OUT-NEXT:   v6 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v3, v4, v5, v6);
+# CPP_OUT-NEXT:   v7 = (int8_t*) circc_string_3;
+# CPP_OUT-NEXT:   v8 = 4;
+# CPP_OUT-NEXT:   v9 = 2;
+# CPP_OUT-NEXT:   v10 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v7, v8, v9, v10);
+# CPP_OUT-NEXT:   v11 = (int8_t*) circc_string_4;
+# CPP_OUT-NEXT:   v12 = 4;
+# CPP_OUT-NEXT:   v13 = 11;
+# CPP_OUT-NEXT:   v14 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v11, v12, v13, v14);
+# CPP_OUT-NEXT:   v15 = (int8_t*) circc_string_5;
+# CPP_OUT-NEXT:   v16 = 5;
+# CPP_OUT-NEXT:   v17 = 4;
+# CPP_OUT-NEXT:   v18 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v15, v16, v17, v18);
+# CPP_OUT-NEXT:   v19 = (int8_t*) circc_string_6;
+# CPP_OUT-NEXT:   v20 = 5;
+# CPP_OUT-NEXT:   v21 = 5;
+# CPP_OUT-NEXT:   v22 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v19, v20, v21, v22);
+# CPP_OUT-NEXT:   v23 = (int8_t*) circc_string_7;
+# CPP_OUT-NEXT:   v24 = 17;
+# CPP_OUT-NEXT:   v25 = 8;
+# CPP_OUT-NEXT:   v26 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v23, v24, v25, v26);
+# CPP_OUT-NEXT:   v27 = (int8_t*) circc_string_1;
+# CPP_OUT-NEXT:   v28 = 5;
+# CPP_OUT-NEXT:   v29 = 12;
+# CPP_OUT-NEXT:   v30 = 1;
+# CPP_OUT-NEXT:   strings_probe_s8(v27, v28, v29, v30);
+# CPP_OUT-NEXT:   v31 = 1;
+# CPP_OUT-NEXT:   v1 = v31;
+# CPP_OUT-NEXT:   v32 = v1;
+# CPP_OUT-NEXT:   return v32;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NEXT: int32_t strings_evaluated() {
+# CPP_OUT-NEXT:   int32_t v1;
+# CPP_OUT-NEXT:   int32_t* v2;
+# CPP_OUT-NEXT:   int32_t v3;
+# CPP_OUT-NEXT:   int32_t v4;
+# CPP_OUT-NEXT:   uint32_t v5;
+# CPP_OUT-NEXT:   uint32_t v6;
+# CPP_OUT-NEXT:   uint32_t v7;
+# CPP_OUT-NEXT:   int32_t v8;
+# CPP_OUT-NEXT:   int32_t v9;
+# CPP_OUT-NEXT:   ;
+# CPP_OUT-NEXT:   v2 = &v1;
+# CPP_OUT-NEXT:   v3 = 195;
+# CPP_OUT-NEXT:   goto label2;
+# CPP_OUT-NEXT: label2:
+# CPP_OUT-NEXT:   v4 = 4;
+# CPP_OUT-NEXT:   v5 = (uint32_t) v3;
+# CPP_OUT-NEXT:   v6 = (uint32_t) v4;
+# CPP_OUT-NEXT:   v7 = v5 + v6;
+# CPP_OUT-NEXT:   v8 = v7 <= 2147483647 ? (int32_t) v7 : -1 - (int32_t) ((uint32_t) (~v7));
+# CPP_OUT-NEXT:   v1 = v8;
+# CPP_OUT-NEXT:   v9 = v1;
+# CPP_OUT-NEXT:   return v9;
+# CPP_OUT-NEXT: }
+# CPP_OUT-NOT: {{.}}
+# Observed exact-size C frontend CIR; only source-location payloads are intentionally wildcarded.
+# EXACT_CIR-NOT: {{.}}
+# EXACT_CIR: !s32i = !cir.int<s, 32>
+# EXACT_CIR-NEXT: !s64i = !cir.int<s, 64>
+# EXACT_CIR-NEXT: !s8i = !cir.int<s, 8>
+# EXACT_CIR-NEXT: !u64i = !cir.int<u, 64>
+# EXACT_CIR-NEXT: !u8i = !cir.int<u, 8>
+# EXACT_CIR-NEXT: module @{{.*}} attributes {cir.lang = #cir.lang<c>, cir.module_asm = [], cir.triple = "x86_64-unknown-linux-gnu", dlti.dl_spec = #dlti.dl_spec<!llvm.ptr<270> = dense<32> : vector<4xi64>, !llvm.ptr<271> = dense<32> : vector<4xi64>, !llvm.ptr<272> = dense<64> : vector<4xi64>, i64 = dense<64> : vector<2xi64>, i128 = dense<128> : vector<2xi64>, f80 = dense<128> : vector<2xi64>, !llvm.ptr = dense<64> : vector<4xi64>, i1 = dense<8> : vector<2xi64>, i8 = dense<8> : vector<2xi64>, i16 = dense<16> : vector<2xi64>, i32 = dense<32> : vector<2xi64>, f16 = dense<16> : vector<2xi64>, f64 = dense<64> : vector<2xi64>, f128 = dense<128> : vector<2xi64>, "dlti.endianness" = "little", "dlti.mangling_mode" = "e", "dlti.legal_int_widths" = array<i32: 8, 16, 32, 64>, "dlti.stack_alignment" = 128 : i64>} {
+# EXACT_CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_exact.unsignedLocal = #cir.const_array<"\80\FF\7F" : !cir.array<!u8i x 3>> : !cir.array<!u8i x 3> loc({{.*}})
+# EXACT_CIR-NEXT:   cir.global "private" constant cir_private @__const.strings_exact.local = #cir.const_array<"abc" : !cir.array<!s8i x 3>> : !cir.array<!s8i x 3> loc({{.*}})
+# EXACT_CIR-NEXT:   cir.global external dso_local @strings_exact_global = #cir.const_array<"abc" : !cir.array<!s8i x 3>> : !cir.array<!s8i x 3> {alignment = 1 : i64} loc({{.*}})
+# EXACT_CIR-NEXT:   cir.global external dso_local @strings_exact_unsigned = #cir.const_array<"\80\FF\7F" : !cir.array<!u8i x 3>> : !cir.array<!u8i x 3> {alignment = 1 : i64} loc({{.*}})
+# EXACT_CIR-NEXT:   cir.func private @strings_probe_s8(!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# EXACT_CIR-NEXT:   cir.func private @strings_probe_u8(!cir.ptr<!u8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) loc({{.*}})
+# EXACT_CIR-NEXT:   cir.func no_inline dso_local @strings_exact() -> !s32i attributes {"cir.target-cpu" = "x86-64", "cir.target-features" = "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87", "cir.tune-cpu" = "generic", nothrow} {
+# EXACT_CIR-NEXT:     %0 = cir.alloca "__retval" align(4) : !cir.ptr<!s32i> loc({{.*}})
+# EXACT_CIR-NEXT:     %1 = cir.alloca "local" align(1) init : !cir.ptr<!cir.array<!s8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     %2 = cir.alloca "unsignedLocal" align(1) init : !cir.ptr<!cir.array<!u8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     %3 = cir.get_global @__const.strings_exact.local : !cir.ptr<!cir.array<!s8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     cir.copy %3 to %1 : !cir.ptr<!cir.array<!s8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     %4 = cir.get_global @__const.strings_exact.unsignedLocal : !cir.ptr<!cir.array<!u8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     cir.copy %4 to %2 : !cir.ptr<!cir.array<!u8i x 3>> loc({{.*}})
+# EXACT_CIR-NEXT:     %5 = cir.cast array_to_ptrdecay %1 : !cir.ptr<!cir.array<!s8i x 3>> -> !cir.ptr<!s8i> loc({{.*}})
+# EXACT_CIR-NEXT:     %6 = cir.const #cir.int<3> : !u64i loc({{.*}})
+# EXACT_CIR-NEXT:     %7 = cir.const #cir.int<13> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %8 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     cir.call @strings_probe_s8(%5, %6, %7, %8) : (!cir.ptr<!s8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# EXACT_CIR-NEXT:     %9 = cir.cast array_to_ptrdecay %2 : !cir.ptr<!cir.array<!u8i x 3>> -> !cir.ptr<!u8i> loc({{.*}})
+# EXACT_CIR-NEXT:     %10 = cir.const #cir.int<3> : !u64i loc({{.*}})
+# EXACT_CIR-NEXT:     %11 = cir.const #cir.int<14> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %12 = cir.const #cir.int<1> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     cir.call @strings_probe_u8(%9, %10, %11, %12) : (!cir.ptr<!u8i> {llvm.noundef}, !u64i {llvm.noundef}, !s32i {llvm.noundef}, !s32i {llvm.noundef}) -> () loc({{.*}})
+# EXACT_CIR-NEXT:     %13 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %14 = cir.const #cir.int<3> : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %15 = cir.add nsw %13, %14 : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %16 = cir.const #cir.int<2> : !s64i loc({{.*}})
+# EXACT_CIR-NEXT:     %17 = cir.get_element %1[%16 : !s64i] : !cir.ptr<!cir.array<!s8i x 3>> -> !cir.ptr<!s8i> loc({{.*}})
+# EXACT_CIR-NEXT:     %18 = cir.load align(1) %17 : !cir.ptr<!s8i>, !s8i loc({{.*}})
+# EXACT_CIR-NEXT:     %19 = cir.cast integral %18 : !s8i -> !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %20 = cir.add nsw %15, %19 : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %21 = cir.const #cir.int<0> : !s64i loc({{.*}})
+# EXACT_CIR-NEXT:     %22 = cir.get_element %2[%21 : !s64i] : !cir.ptr<!cir.array<!u8i x 3>> -> !cir.ptr<!u8i> loc({{.*}})
+# EXACT_CIR-NEXT:     %23 = cir.load align(1) %22 : !cir.ptr<!u8i>, !u8i loc({{.*}})
+# EXACT_CIR-NEXT:     %24 = cir.cast integral %23 : !u8i -> !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     %25 = cir.add nsw %20, %24 : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     cir.store %25, %0 : !s32i, !cir.ptr<!s32i> loc({{.*}})
+# EXACT_CIR-NEXT:     %26 = cir.load %0 : !cir.ptr<!s32i>, !s32i loc({{.*}})
+# EXACT_CIR-NEXT:     cir.return %26 : !s32i loc({{.*}})
+# EXACT_CIR-NEXT:   } loc({{.*}})
+# EXACT_CIR-NEXT: } loc({{.*}})
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NEXT: {{^#loc.*$}}
+# EXACT_CIR-NOT: {{.}}
+# Observed translated exact-size output.
+# EXACT_OUT-NOT: {{.}}
+# EXACT_OUT: #include <stdint.h>
+# EXACT_OUT_COLD-NEXT: #include <stdbool.h>
+# EXACT_OUT-NEXT: int8_t strings_exact_global[3] = {97, 98, 99};
+# EXACT_OUT-NEXT: uint8_t strings_exact_unsigned[3] = {128, 255, 127};
+# EXACT_OUT-NEXT: void strings_probe_s8(int8_t*, uint64_t, int32_t, int32_t);
+# EXACT_OUT-NEXT: void strings_probe_u8(uint8_t*, uint64_t, int32_t, int32_t);
+# EXACT_OUT-NEXT: int32_t strings_exact() {
+# EXACT_OUT-NEXT:   int32_t v1;
+# EXACT_OUT-NEXT:   int32_t* v2 = &v1;
+# EXACT_OUT-NEXT:   int8_t v3[3];
+# EXACT_OUT-NEXT:   uint8_t v4[3];
+# EXACT_OUT-NEXT:   int8_t* v5 = (int8_t*) v3;
+# EXACT_OUT-NEXT:   uint64_t v6 = 0;
+# EXACT_OUT-NEXT:   int8_t v7 = 97;
+# EXACT_OUT-NEXT:   uint64_t v8 = (uint64_t) v5;
+# EXACT_OUT-NEXT:   uint64_t v9 = v8 + v6;
+# EXACT_OUT-NEXT:   int8_t* v10 = (int8_t*) v9;
+# EXACT_OUT-NEXT:   *v10 = v7;
+# EXACT_OUT-NEXT:   uint64_t v11 = 1;
+# EXACT_OUT-NEXT:   int8_t v12 = 98;
+# EXACT_OUT-NEXT:   uint64_t v13 = (uint64_t) v5;
+# EXACT_OUT-NEXT:   uint64_t v14 = v13 + v11;
+# EXACT_OUT-NEXT:   int8_t* v15 = (int8_t*) v14;
+# EXACT_OUT-NEXT:   *v15 = v12;
+# EXACT_OUT-NEXT:   uint64_t v16 = 2;
+# EXACT_OUT-NEXT:   int8_t v17 = 99;
+# EXACT_OUT-NEXT:   uint64_t v18 = (uint64_t) v5;
+# EXACT_OUT-NEXT:   uint64_t v19 = v18 + v16;
+# EXACT_OUT-NEXT:   int8_t* v20 = (int8_t*) v19;
+# EXACT_OUT-NEXT:   *v20 = v17;
+# EXACT_OUT-NEXT:   uint8_t* v21 = (uint8_t*) v4;
+# EXACT_OUT-NEXT:   uint64_t v22 = 0;
+# EXACT_OUT-NEXT:   uint8_t v23 = 128;
+# EXACT_OUT-NEXT:   uint64_t v24 = (uint64_t) v21;
+# EXACT_OUT-NEXT:   uint64_t v25 = v24 + v22;
+# EXACT_OUT-NEXT:   uint8_t* v26 = (uint8_t*) v25;
+# EXACT_OUT-NEXT:   *v26 = v23;
+# EXACT_OUT-NEXT:   uint64_t v27 = 1;
+# EXACT_OUT-NEXT:   uint8_t v28 = 255;
+# EXACT_OUT-NEXT:   uint64_t v29 = (uint64_t) v21;
+# EXACT_OUT-NEXT:   uint64_t v30 = v29 + v27;
+# EXACT_OUT-NEXT:   uint8_t* v31 = (uint8_t*) v30;
+# EXACT_OUT-NEXT:   *v31 = v28;
+# EXACT_OUT-NEXT:   uint64_t v32 = 2;
+# EXACT_OUT-NEXT:   uint8_t v33 = 127;
+# EXACT_OUT-NEXT:   uint64_t v34 = (uint64_t) v21;
+# EXACT_OUT-NEXT:   uint64_t v35 = v34 + v32;
+# EXACT_OUT-NEXT:   uint8_t* v36 = (uint8_t*) v35;
+# EXACT_OUT-NEXT:   *v36 = v33;
+# EXACT_OUT-NEXT:   int8_t* v37 = (int8_t*) v3;
+# EXACT_OUT-NEXT:   uint64_t v38 = 3;
+# EXACT_OUT-NEXT:   int32_t v39 = 13;
+# EXACT_OUT-NEXT:   int32_t v40 = 1;
+# EXACT_OUT-NEXT:   strings_probe_s8(v37, v38, v39, v40);
+# EXACT_OUT-NEXT:   uint8_t* v41 = (uint8_t*) v4;
+# EXACT_OUT-NEXT:   uint64_t v42 = 3;
+# EXACT_OUT-NEXT:   int32_t v43 = 14;
+# EXACT_OUT-NEXT:   int32_t v44 = 1;
+# EXACT_OUT-NEXT:   strings_probe_u8(v41, v42, v43, v44);
+# EXACT_OUT-NEXT:   int32_t v45 = 3;
+# EXACT_OUT-NEXT:   int32_t v46 = 3;
+# EXACT_OUT-NEXT:   uint32_t v47 = (uint32_t) v45;
+# EXACT_OUT-NEXT:   uint32_t v48 = (uint32_t) v46;
+# EXACT_OUT-NEXT:   uint32_t v49 = v47 + v48;
+# EXACT_OUT-NEXT:   int32_t v50 = v49 <= 2147483647 ? (int32_t) v49 : -1 - (int32_t) ((uint32_t) (~v49));
+# EXACT_OUT-NEXT:   int64_t v51 = 2;
+# EXACT_OUT-NEXT:   int8_t* v52 = (int8_t*) v3;
+# EXACT_OUT-NEXT:   uint64_t v53 = (uint64_t) v52;
+# EXACT_OUT-NEXT:   uint64_t v54 = (uint64_t) v51;
+# EXACT_OUT-NEXT:   uint64_t v55 = v53 + v54;
+# EXACT_OUT-NEXT:   int8_t* v56 = (int8_t*) v55;
+# EXACT_OUT-NEXT:   int8_t v57 = *v56;
+# EXACT_OUT-NEXT:   uint32_t v58 = (uint32_t) v57;
+# EXACT_OUT-NEXT:   int32_t v59 = v58 <= 2147483647 ? (int32_t) v58 : -1 - (int32_t) ((uint32_t) (~v58));
+# EXACT_OUT-NEXT:   uint32_t v60 = (uint32_t) v50;
+# EXACT_OUT-NEXT:   uint32_t v61 = (uint32_t) v59;
+# EXACT_OUT-NEXT:   uint32_t v62 = v60 + v61;
+# EXACT_OUT-NEXT:   int32_t v63 = v62 <= 2147483647 ? (int32_t) v62 : -1 - (int32_t) ((uint32_t) (~v62));
+# EXACT_OUT-NEXT:   int64_t v64 = 0;
+# EXACT_OUT-NEXT:   uint8_t* v65 = (uint8_t*) v4;
+# EXACT_OUT-NEXT:   uint64_t v66 = (uint64_t) v65;
+# EXACT_OUT-NEXT:   uint64_t v67 = (uint64_t) v64;
+# EXACT_OUT-NEXT:   uint64_t v68 = v66 + v67;
+# EXACT_OUT-NEXT:   uint8_t* v69 = (uint8_t*) v68;
+# EXACT_OUT-NEXT:   uint8_t v70 = *v69;
+# EXACT_OUT-NEXT:   uint32_t v71 = (uint32_t) v70;
+# EXACT_OUT-NEXT:   int32_t v72 = v71 <= 2147483647 ? (int32_t) v71 : -1 - (int32_t) ((uint32_t) (~v71));
+# EXACT_OUT-NEXT:   uint32_t v73 = (uint32_t) v63;
+# EXACT_OUT-NEXT:   uint32_t v74 = (uint32_t) v72;
+# EXACT_OUT-NEXT:   uint32_t v75 = v73 + v74;
+# EXACT_OUT-NEXT:   int32_t v76 = v75 <= 2147483647 ? (int32_t) v75 : -1 - (int32_t) ((uint32_t) (~v75));
+# EXACT_OUT-NEXT:   v1 = v76;
+# EXACT_OUT-NEXT:   int32_t v77 = v1;
+# EXACT_OUT-NEXT:   return v77;
+# EXACT_OUT-NEXT: }
+# EXACT_OUT-NOT: {{.}}

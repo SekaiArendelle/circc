@@ -211,13 +211,14 @@
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIGNED16-GLOBAL.stdout
 # ALIGNED16-GLOBAL: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements
 
-# Intent (STRING-INIT): Reject string array initialization with a type-valid 8-bit array.
-# Evidence: Pinned CIR IR/string-trailing-zeros.cir and CodeGenBuiltins/builtin-printf.cpp spell a typed string inside ConstArrayAttr and an outer array attribute type; A2 accepts only ArrayAttr element lists, excluding StringAttr.
-# Observed: Project array preflight rejects this input after native parsing/verification.
-# RUN: echo 'module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<u, 8> x 3>> : !cir.array<!cir.int<u, 8> x 3> }' | not %circc translate > %t.STRING-INIT.stdout 2> %t.STRING-INIT.stderr
-# RUN: FileCheck %s --check-prefix=STRING-INIT --input-file=%t.STRING-INIT.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STRING-INIT.stdout
-# STRING-INIT: error: array initializer requires a nonnegative exact zero suffix and a list whose count matches its extent; string lists are unsupported
+# Intent (STRING-INIT-VALID): The formerly negative StringAttr form is a valid unsigned byte array.
+# Evidence: The captured legacy command succeeded with exact emitted bytes and no diagnostic.
+# RUN: echo 'module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<u, 8> x 3>> : !cir.array<!cir.int<u, 8> x 3> }' | %circc translate > %t.STRING-INIT-VALID.stdout
+# RUN: FileCheck %s --check-prefix=STRING-INIT-VALID --match-full-lines --input-file=%t.STRING-INIT-VALID.stdout
+# STRING-INIT-VALID-NOT: {{.}}
+# STRING-INIT-VALID: #include <stdint.h>
+# STRING-INIT-VALID-NEXT: uint8_t bad[3] = {97, 98, 99};
+# STRING-INIT-VALID-NOT: {{.}}
 
 # Intent (PRIVATE-BACKING): Reject CIR private backing storage independently of initializer restrictions.
 # Evidence: Existing lowerGlobal accepts only external/internal linkage. MLIR private visibility alone is allowed.

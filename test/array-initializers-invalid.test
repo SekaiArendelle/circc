@@ -83,13 +83,14 @@
 # RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SUFFIX-SIGNED-RANGE.stdout
 # SUFFIX-SIGNED-RANGE: error: constant array size should match type size{{$}}
 
-# Intent (STRING): Reject the StringAttr-backed ConstArray form, even for primitive s8 elements.
-# Source proof: P-ATTRS, P-STRINGS, A2-PLAN.
-# Observed: Project array preflight guard after native parsing/verification.
-# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 32> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<s, 8> x 3>, trailing_zeros> : !cir.array<!cir.int<s, 8> x 4> {alignment = 1 : i64} }' | not %circc translate > %t.STRING.stdout 2> %t.STRING.stderr
-# RUN: FileCheck %s --check-prefix=STRING --input-file=%t.STRING.stderr
-# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.STRING.stdout
-# STRING: error: array initializer requires a nonnegative exact zero suffix and a list whose count matches its extent; string lists are unsupported{{$}}
+# Intent (STRING-VALID): The formerly negative StringAttr form is a valid signed byte array.
+# Evidence: The captured legacy command succeeded with exact emitted bytes and no diagnostic.
+# RUN: echo '!i = !cir.int<s, 32> !u = !cir.int<u, 8> !n = !cir.int<s, 64> !a = !cir.array<!i x 4> !ap = !cir.ptr<!a> !ep = !cir.ptr<!i> module { cir.global external @bad = #cir.const_array<"abc" : !cir.array<!cir.int<s, 8> x 3>, trailing_zeros> : !cir.array<!cir.int<s, 8> x 4> {alignment = 1 : i64} }' | %circc translate > %t.STRING-VALID.stdout
+# RUN: FileCheck %s --check-prefix=STRING-VALID --match-full-lines --input-file=%t.STRING-VALID.stdout
+# STRING-VALID-NOT: {{.}}
+# STRING-VALID: #include <stdint.h>
+# STRING-VALID-NEXT: int8_t bad[4] = {97, 98, 99};
+# STRING-VALID-NOT: {{.}}
 
 # Intent (NESTED): Reject a fully typed nested constant list/multidimensional storage.
 # Source proof: P-ARRAY-TEST, A1-TYPE.

@@ -102,6 +102,33 @@ and one initialization copy becomes typed element stores at that copy's original
 location. Partial lists receive a typed zero suffix; long implicit suffixes use a
 compact loop. General array values and array copies remain unsupported.
 
+Fundamental signed/unsigned 8-bit array initializers also accept typed StringAttr
+byte prefixes. The complete initializer must exactly match storage; the prefix
+array must use the same element type and its extent must equal the decoded byte
+count. The nonnegative signed zero suffix must exactly fill the remaining
+extent. Bytes become numeric int8_t/uint8_t initializers and local stores, with
+no transcoding or implicit terminator. Embedded NUL and high-byte bits are
+preserved; signed high bytes use negative numeric values. Work and generated
+initializer size depend on explicit payload, with omitted zeros handled by the
+existing zero-initialization path.
+
+Immutable private `.str` and canonical `.str.positive_decimal` byte-array
+definitions with checked StringAttr or zero initializers retain one object per
+surviving CIR global. Empty/all-NUL literals may use zero initialization.
+Only exact flat, unflagged global addresses with the existing checked array
+storage users are admitted; scalar pointers then use ordinary lowering.
+Module/location metadata references, nested or unknown symbol scopes, and other
+symbol uses are rejected before array mutation. On the owned clone, deterministic
+`circc_string_N` internal storage names skip all original source symbols and
+planned names. Storage remains constant with private IR visibility; dso_local
+continues to follow the existing recompilation policy. Repeated references keep
+the same object identity, distinct globals are not pooled, and unused literal
+storage remains valid. These generated names identify internal storage only;
+public source names and instantiated-symbol mangling gain no new policy.
+CIR integer types do not retain plain-char or encoding-origin distinctions, and
+scalar pointers do not recover source const qualification. Emitted storage is
+constant; accesses must continue to obey immutable/live-object semantics.
+
 Extents and total element storage bytes must be positive and fit in signed 64
 bits. Initializer copies additionally require a byte count representable by both
 uint32_t and unsigned. Array storage accepts natural element alignment, or
@@ -138,8 +165,10 @@ lexical fallthrough, and branch arguments. Break targets the nearest loop or
 switch; continue targets a loop body across intervening switches. Range cases,
 statements before cases, and indirect case labels remain unsupported.
 
-Aggregate array values and general array copies, strings, other array shapes,
-and array record fields remain unsupported. Nested records by value, unions,
+Aggregate array values and general array copies, non-byte StringAttr storage,
+other array shapes, and array record fields remain unsupported. Constant-address
+GlobalView initializers, pointer-global string initializers, byte intrinsics,
+and general libc bindings require separate support. Nested records by value, unions,
 packed or over-aligned record layouts, visible bitfield operations,
 nontrivial destruction, other const allocas, dynamic allocas, indirect calls,
 and ABI-specific interfaces remain unsupported.

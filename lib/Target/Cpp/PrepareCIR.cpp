@@ -474,7 +474,7 @@ circc::prepareCIR(mlir::ModuleOp sourceModule) {
   if (switchPreflight.wasInterrupted())
     return mlir::failure();
   if (mlir::failed(circc::detail::prepareObjects(*prepared)) ||
-      mlir::failed(circc::detail::prepareArrays(*prepared)))
+      mlir::failed(circc::detail::prepareArrays(*prepared, sourceModule)))
     return mlir::failure();
   llvm::SmallVector<cir::FuncOp> structuredFunctions;
 

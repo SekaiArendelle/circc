@@ -1,0 +1,451 @@
+# Intended destination: test/strings-invalid.test.
+# diagnostics and repair shape mismatches before promotion. No generic grammar
+# failure counts as a project guard. Parser/native precedences below are explicit.
+# CLI failures must leave stdout empty. API29 separately checks stored attributes
+# and failures twice across five output modes; none of its fragments was compiled.
+# Text uses only the optional keyword trailing_zeros, never a numeric suffix.
+# Negative/excess signed suffix and outer initializer/storage mismatch are API29
+# builder cases because ordinary GlobalOp text derives sym_type from initializer.
+# No huge object is compiled/run/allocated; huge count mismatch exists only API29.
+# SSA names in echo payloads avoid lit's percent-s/percent-t/percent-p prefixes.
+# EMPTY-NOT: {{.}}
+
+# Intent (PREFIX-ELEMENT): The typed prefix must have the same signedness/element as outer storage.
+# Evidence: N-ARRAY; A2-INIT. Preferred layer: project.
+# Precedence/capture obligation: Native StringAttr width8 verifier succeeds; project must compare exact prefix element, not just bit width.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcd" : !cir.array<!u x 4>, trailing_zeros> : !a }' | not %circc translate > %t.PREFIX-ELEMENT.stdout 2> %t.PREFIX-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=PREFIX-ELEMENT --input-file=%t.PREFIX-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PREFIX-ELEMENT.stdout
+# PREFIX-ELEMENT: error: byte-string initializers require fundamental s8/u8 storage and an exactly typed prefix array matching the decoded byte count{{$}}
+
+# Intent (PREFIX-COUNT): Prefix type extent must equal decoded byte length.
+# Evidence: N-ARRAY; N-BYTES; A2-INIT. Preferred layer: project.
+# Precedence/capture obligation: Native StringAttr verifier ignores prefix extent. Four decoded bytes, prefix extent3, suffix1, outer5.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcd" : !cir.array<!s x 3>, trailing_zeros> : !a }' | not %circc translate > %t.PREFIX-COUNT.stdout 2> %t.PREFIX-COUNT.stderr
+# RUN: FileCheck %s --check-prefix=PREFIX-COUNT --input-file=%t.PREFIX-COUNT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PREFIX-COUNT.stdout
+# PREFIX-COUNT: error: byte-string initializers require fundamental s8/u8 storage and an exactly typed prefix array matching the decoded byte count{{$}}
+
+# Intent (PREFIX-NONARRAY): Typed StringAttr scalar type is not an exact prefix array type.
+# Evidence: N-ARRAY. Preferred layer: project.
+# Precedence/capture obligation: StringAttr supports arbitrary type; native array string verifier only checks outer element. No cast/assert of prefix to ArrayType is allowed before checking it.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcd" : !s, trailing_zeros> : !a }' | not %circc translate > %t.PREFIX-NONARRAY.stdout 2> %t.PREFIX-NONARRAY.stderr
+# RUN: FileCheck %s --check-prefix=PREFIX-NONARRAY --input-file=%t.PREFIX-NONARRAY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PREFIX-NONARRAY.stdout
+# PREFIX-NONARRAY: error: byte-string initializers require fundamental s8/u8 storage and an exactly typed prefix array matching the decoded byte count{{$}}
+
+# Intent (COUNT-SHORT): A missing trailing_zeros keyword does not invent the terminator.
+# Evidence: N-ARRAY; A2-INIT. Preferred layer: project.
+# Precedence/capture obligation: Unlike native ArrayAttr lists, native StringAttr count is unchecked; suffix0 !=5-4 must fail project guard.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcd" : !cir.array<!s x 4>> : !a }' | not %circc translate > %t.COUNT-SHORT.stdout 2> %t.COUNT-SHORT.stderr
+# RUN: FileCheck %s --check-prefix=COUNT-SHORT --input-file=%t.COUNT-SHORT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COUNT-SHORT.stdout
+# COUNT-SHORT: error: byte-string initializers require a nonnegative exact zero suffix and a decoded byte count within the storage extent{{$}}
+
+# Intent (COUNT-LONG): Payload bytes cannot exceed complete storage extent.
+# Evidence: N-ARRAY; A2-INIT. Preferred layer: project.
+# Precedence/capture obligation: No trailing_zeros keyword: no unsigned parser subtraction is exercised. Native StringAttr verifier permits this; project must check M<=N before subtraction.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcdef" : !cir.array<!s x 6>> : !a }' | not %circc translate > %t.COUNT-LONG.stdout 2> %t.COUNT-LONG.stderr
+# RUN: FileCheck %s --check-prefix=COUNT-LONG --input-file=%t.COUNT-LONG.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COUNT-LONG.stdout
+# COUNT-LONG: error: byte-string initializers require a nonnegative exact zero suffix and a decoded byte count within the storage extent{{$}}
+
+# Intent (UNTYPED): A textual StringAttr must have an explicit prefix type.
+# Evidence: N-ARRAY. Preferred layer: native-parser.
+# Precedence/capture obligation: ConstArrayAttr::parse diagnoses NoneType before getChecked/project translation; this is parser coverage only.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"abcd", trailing_zeros> : !a }' | not %circc translate > %t.UNTYPED.stdout 2> %t.UNTYPED.stderr
+# RUN: FileCheck %s --check-prefix=UNTYPED --input-file=%t.UNTYPED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.UNTYPED.stdout
+# UNTYPED: error: expected type declaration for string literal{{$}}
+
+# Intent (NONBYTE): StringAttr outer element width16 is outside the native byte-string branch.
+# Evidence: N-ARRAY. Preferred layer: native-attribute-verifier.
+# Precedence/capture obligation: getChecked native width check rejects first. Do NOT construct this through normal unchecked get in an assertion build or count it as a project StringAttr-width check.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"ab" : !cir.array<!cir.int<s, 16> x 2>> : !cir.array<!cir.int<s, 16> x 2> }' | not %circc translate > %t.NONBYTE.stdout 2> %t.NONBYTE.stderr
+# RUN: FileCheck %s --check-prefix=NONBYTE --input-file=%t.NONBYTE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NONBYTE.stdout
+# NONBYTE: error: constant array element for string literals expects !cir.int<u, 8> element type{{$}}
+
+# Intent (BITINT8): BitInt8 storage is not fundamental byte storage.
+# Evidence: N-TYPES; N-ARRAY; A2-STORAGE. Preferred layer: project.
+# Precedence/capture obligation: Native string verifier accepts width8 regardless bitint; project storage whitelist rejects before initializer decoding.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"A" : !cir.array<!cir.int<s, 8, bitint> x 1>> : !cir.array<!cir.int<s, 8, bitint> x 1> }' | not %circc translate > %t.BITINT8.stdout 2> %t.BITINT8.stderr
+# RUN: FileCheck %s --check-prefix=BITINT8 --input-file=%t.BITINT8.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.BITINT8.stdout
+# BITINT8: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (EMPTY-OBJECT): Empty prefix is allowed, but zero-extent storage is not.
+# Evidence: N-ARRAY; A2-STORAGE. Preferred layer: project.
+# Precedence/capture obligation: Native StringAttr width check accepts zero extent; outer object positivity is a project guard. Positive storage with typed prefix[0] is separately positive.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global external @bad = #cir.const_array<"" : !cir.array<!s x 0>> : !cir.array<!s x 0> }' | not %circc translate > %t.EMPTY-OBJECT.stdout 2> %t.EMPTY-OBJECT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY-OBJECT --input-file=%t.EMPTY-OBJECT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EMPTY-OBJECT.stdout
+# EMPTY-OBJECT: error: array storage requires a positive int64 extent and byte size, and fundamental 8/16/32/64-bit integer, bool, f32, or f64 elements{{$}}
+
+# Intent (LITERAL-NONSTRING-LIST): Retained .str admission must not authorize ordinary numeric ArrayAttr-backed private objects.
+# Evidence: N-ARRAY; N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: All four typed s8 list elements plus suffix1 match extent5, satisfying native ArrayAttr verification and A2 primitive initialization. Only the retained-literal payload-vocabulary rule should refuse this producer shape.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<[#cir.int<97> : !s, #cir.int<98> : !s, #cir.int<99> : !s, #cir.int<100> : !s], trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-NONSTRING-LIST.stdout 2> %t.LITERAL-NONSTRING-LIST.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-NONSTRING-LIST --input-file=%t.LITERAL-NONSTRING-LIST.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-NONSTRING-LIST.stdout
+# LITERAL-NONSTRING-LIST: error: retained strings require a checked byte-string or zero initializer{{$}}
+
+# Intent (LITERAL-NONBYTE-ZERO): The private literal exception must not admit an otherwise valid non-byte ZeroAttr array.
+# Evidence: N-GLOBAL; A2-STORAGE; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: A2 accepts fundamental s32[1] ZeroAttr at natural alignment4. Native verification succeeds; retained .str vocabulary specifically requires fundamental s8/u8, independent of the broader A2 primitive-array whitelist.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.zero : !cir.array<!i x 1> {alignment = 4 : i64} }' | not %circc translate > %t.LITERAL-NONBYTE-ZERO.stdout 2> %t.LITERAL-NONBYTE-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-NONBYTE-ZERO --input-file=%t.LITERAL-NONBYTE-ZERO.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-NONBYTE-ZERO.stdout
+# LITERAL-NONBYTE-ZERO: error: retained strings require positive fundamental s8/u8 array storage{{$}}
+
+# Intent (MUTABLE-LITERAL): Writable private .str storage must not enter immutable retained-literal admission.
+# Evidence: N-LITERAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Otherwise exact definition and name. Require literal admission failure; do not accept a content/name-only rename.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.MUTABLE-LITERAL.stdout 2> %t.MUTABLE-LITERAL.stderr
+# RUN: FileCheck %s --check-prefix=MUTABLE-LITERAL --input-file=%t.MUTABLE-LITERAL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.MUTABLE-LITERAL.stdout
+# MUTABLE-LITERAL: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-DECL): A literal candidate needs an initializer definition.
+# Evidence: N-GLOBAL; S-NAME. Preferred layer: project-preferred/native-if-required.
+# Precedence/capture obligation: GlobalOp::verify has no explicit private-declaration test in inspected code. If a native symbol/interface check rejects first, record that exact layer and keep builder success verification before any project-only claim.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" : !a }' | not %circc translate > %t.LITERAL-DECL.stdout 2> %t.LITERAL-DECL.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-DECL --input-file=%t.LITERAL-DECL.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-DECL.stdout
+# LITERAL-DECL: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (SPOOF-LINKAGE): A public/internal .str spelling is not synthetic immutable private storage.
+# Evidence: N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Wrong linkage should never authorize renaming. Actual project refusal may be literal preflight or existing invalid-name guard; capture exact precedence.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant internal dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.SPOOF-LINKAGE.stdout 2> %t.SPOOF-LINKAGE.stderr
+# RUN: FileCheck %s --check-prefix=SPOOF-LINKAGE --input-file=%t.SPOOF-LINKAGE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SPOOF-LINKAGE.stdout
+# SPOOF-LINKAGE: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (SPOOF-NAME-0): Only .str or canonical positive-decimal .str.N selects retained literal vocabulary.
+# Evidence: S-NAME. Preferred layer: project.
+# Precedence/capture obligation: All other flags/types are valid. Refuse noncanonical zero/leading-zero/nondigit suffix without sanitizing or broadening public identifiers.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str.0" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.SPOOF-NAME-0.stdout 2> %t.SPOOF-NAME-0.stderr
+# RUN: FileCheck %s --check-prefix=SPOOF-NAME-0 --input-file=%t.SPOOF-NAME-0.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SPOOF-NAME-0.stdout
+# SPOOF-NAME-0: error: global name is not a valid C++ identifier{{$}}
+
+# Intent (SPOOF-NAME-01): Only .str or canonical positive-decimal .str.N selects retained literal vocabulary.
+# Evidence: S-NAME. Preferred layer: project.
+# Precedence/capture obligation: All other flags/types are valid. Refuse noncanonical zero/leading-zero/nondigit suffix without sanitizing or broadening public identifiers.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str.01" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.SPOOF-NAME-01.stdout 2> %t.SPOOF-NAME-01.stderr
+# RUN: FileCheck %s --check-prefix=SPOOF-NAME-01 --input-file=%t.SPOOF-NAME-01.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SPOOF-NAME-01.stdout
+# SPOOF-NAME-01: error: global name is not a valid C++ identifier{{$}}
+
+# Intent (SPOOF-NAME-tail): Only .str or canonical positive-decimal .str.N selects retained literal vocabulary.
+# Evidence: S-NAME. Preferred layer: project.
+# Precedence/capture obligation: All other flags/types are valid. Refuse noncanonical zero/leading-zero/nondigit suffix without sanitizing or broadening public identifiers.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str.tail" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.SPOOF-NAME-tail.stdout 2> %t.SPOOF-NAME-tail.stderr
+# RUN: FileCheck %s --check-prefix=SPOOF-NAME-tail --input-file=%t.SPOOF-NAME-tail.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SPOOF-NAME-tail.stdout
+# SPOOF-NAME-tail: error: global name is not a valid C++ identifier{{$}}
+
+# Intent (SYMBOL-VISIBILITY): Private CIR linkage alone is insufficient without private MLIR visibility.
+# Evidence: N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: "nested" is a native MLIR visibility spelling. Require private visibility; capture any earlier native linkage/visibility verifier if it intervenes.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "nested" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.SYMBOL-VISIBILITY.stdout 2> %t.SYMBOL-VISIBILITY.stderr
+# RUN: FileCheck %s --check-prefix=SYMBOL-VISIBILITY --input-file=%t.SYMBOL-VISIBILITY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SYMBOL-VISIBILITY.stdout
+# SYMBOL-VISIBILITY: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (GLOBAL-VISIBILITY): Literal candidates need default ABI global visibility.
+# Evidence: N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Custom grammar orders global visibility before constant/linkage. Hidden is native, but not retained-literal policy.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" hidden constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.GLOBAL-VISIBILITY.stdout 2> %t.GLOBAL-VISIBILITY.stderr
+# RUN: FileCheck %s --check-prefix=GLOBAL-VISIBILITY --input-file=%t.GLOBAL-VISIBILITY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GLOBAL-VISIBILITY.stdout
+# GLOBAL-VISIBILITY: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-COMDAT): UnitProp comdat prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private comdat dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-COMDAT.stdout 2> %t.LITERAL-COMDAT.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-COMDAT --input-file=%t.LITERAL-COMDAT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-COMDAT.stdout
+# LITERAL-COMDAT: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-TLS): TLS model prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private tls_dyn dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-TLS.stdout 2> %t.LITERAL-TLS.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-TLS --input-file=%t.LITERAL-TLS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-TLS.stdout
+# LITERAL-TLS: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-DYNAMIC-TLS): Native valid dynamic TLS pair, no contradictory guard prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private tls_dyn dyn_tls_refs = <"wrapper", "initializer"> dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-DYNAMIC-TLS.stdout 2> %t.LITERAL-DYNAMIC-TLS.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-DYNAMIC-TLS --input-file=%t.LITERAL-DYNAMIC-TLS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-DYNAMIC-TLS.stdout
+# LITERAL-DYNAMIC-TLS: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-GUARD): Static local guard without ctor/dtor; no GetGlobal mismatch needed prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local static_local_guard<"guard"> @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-GUARD.stdout 2> %t.LITERAL-GUARD.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-GUARD --input-file=%t.LITERAL-GUARD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-GUARD.stdout
+# LITERAL-GUARD: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-SECTION): Section metadata prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64, section = "strings"} }' | not %circc translate > %t.LITERAL-SECTION.stdout 2> %t.LITERAL-SECTION.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-SECTION --input-file=%t.LITERAL-SECTION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-SECTION.stdout
+# LITERAL-SECTION: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-ANNOTATION): Native CIR annotation array prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a [#cir.annotation<"strings">] {alignment = 1 : i64} }' | not %circc translate > %t.LITERAL-ANNOTATION.stdout 2> %t.LITERAL-ANNOTATION.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-ANNOTATION --input-file=%t.LITERAL-ANNOTATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-ANNOTATION.stdout
+# LITERAL-ANNOTATION: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-AST): Native null AST wrapper explicitly supported by text parsing; do not fabricate pointer payloads prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64, ast = #cir.var.decl.ast} }' | not %circc translate > %t.LITERAL-AST.stdout 2> %t.LITERAL-AST.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-AST --input-file=%t.LITERAL-AST.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-AST.stdout
+# LITERAL-AST: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-UNKNOWN): Unknown property/attribute must not bypass a precise whitelist prevents admission of a retained immutable literal.
+# Evidence: N-GLOBAL; N-METADATA; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: dso_local by itself is positive; this is an additional unsupported property. Record a native parser/ODS mismatch as a fixture repair, not project guard coverage.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64, strings.extra = true} }' | not %circc translate > %t.LITERAL-UNKNOWN.stdout 2> %t.LITERAL-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-UNKNOWN --input-file=%t.LITERAL-UNKNOWN.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-UNKNOWN.stdout
+# LITERAL-UNKNOWN: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (LITERAL-REGION): Nonempty literal constructor region is outside exact initialized scalar-byte storage.
+# Evidence: N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Native parser ensures terminator. Reject missing attribute initializer/nonempty region before naming; no dynamic initializer support implied. Dtor counterparts remain in the admission checklist.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = ctor : !a { cir.yield } }' | not %circc translate > %t.LITERAL-REGION.stdout 2> %t.LITERAL-REGION.stderr
+# RUN: FileCheck %s --check-prefix=LITERAL-REGION --input-file=%t.LITERAL-REGION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.LITERAL-REGION.stdout
+# LITERAL-REGION: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (ADDRESS-SPACE): Even an otherwise unused private literal must reject a nondefault global address space.
+# Evidence: N-AS; N-GLOBAL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: No GetGlobal is needed; this avoids a mismatched-address-space native diagnostic masking the literal guard.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local target_address_space(1) @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.ADDRESS-SPACE.stdout 2> %t.ADDRESS-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=ADDRESS-SPACE --input-file=%t.ADDRESS-SPACE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ADDRESS-SPACE.stdout
+# ADDRESS-SPACE: error: retained strings require immutable private definitions without unsupported ABI or metadata attributes{{$}}
+
+# Intent (SMALL-ALIGN16): align16 on a five-byte literal is outside A2 bounded alignment.
+# Evidence: A2-ALIGN; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Unused literal still needs full alignment/type preflight; no deadness exemption.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 16 : i64} }' | not %circc translate > %t.SMALL-ALIGN16.stdout 2> %t.SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=SMALL-ALIGN16 --input-file=%t.SMALL-ALIGN16.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.SMALL-ALIGN16.stdout
+# SMALL-ALIGN16: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (EXCESS-ALIGN32): A seventeen-byte literal cannot request align32.
+# Evidence: A2-ALIGN; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: >=16 permits exactly16, not arbitrary enhanced alignment; distinct from small-object threshold.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcdefghijklmnop" : !cir.array<!s x 16>, trailing_zeros> : !cir.array<!s x 17> {alignment = 32 : i64} }' | not %circc translate > %t.EXCESS-ALIGN32.stdout 2> %t.EXCESS-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=EXCESS-ALIGN32 --input-file=%t.EXCESS-ALIGN32.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXCESS-ALIGN32.stdout
+# EXCESS-ALIGN32: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (EXTRA-ALIGN2): Even power-of-two align2 is outside natural-byte-or-bounded16 admission.
+# Evidence: A2-ALIGN; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Preserve A2 exclusion of intermediate enhanced2/4/8 alignments.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 2 : i64} }' | not %circc translate > %t.EXTRA-ALIGN2.stdout 2> %t.EXTRA-ALIGN2.stderr
+# RUN: FileCheck %s --check-prefix=EXTRA-ALIGN2 --input-file=%t.EXTRA-ALIGN2.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.EXTRA-ALIGN2.stdout
+# EXTRA-ALIGN2: error: array storage supports natural alignment or align(16) for at least 16 bytes of array elements{{$}}
+
+# Intent (ROOT-REFERENCE): Root module metadata referencing a retained literal cannot be silently left stale.
+# Evidence: N-SYMBOL; A2-REFS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: getSymbolUses(global,module) scope excludes module-owned metadata. Require explicit root check before rename.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module attributes {strings.keep = @".str"} { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} }' | not %circc translate > %t.ROOT-REFERENCE.stdout 2> %t.ROOT-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=ROOT-REFERENCE --input-file=%t.ROOT-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ROOT-REFERENCE.stdout
+# ROOT-REFERENCE: error: array backing symbols cannot be referenced by module metadata{{$}}
+
+# Intent (OP-METADATA): Non-GetGlobal symbol use in nested dictionary/array metadata is forbidden.
+# Evidence: N-SYMBOL; A2-REFS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Attribute symbol traversal must reject exact candidate reference carried by a scalar op that otherwise ignores extra attrs.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %xx = cir.const #cir.int<0> : !i {strings.keep = {chain = [@".str"]}} cir.return } }' | not %circc translate > %t.OP-METADATA.stdout 2> %t.OP-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=OP-METADATA --input-file=%t.OP-METADATA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.OP-METADATA.stdout
+# OP-METADATA: error: retained strings support only exact flat global addresses{{$}}
+
+# Intent (NESTED-REFERENCE): A nonflat nested SymbolRef is not an exact GetGlobal reference.
+# Evidence: N-SYMBOL; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Generic metadata is not a GetGlobal SymbolUserOpInterface. Refuse unknown/nonflat use without assuming the child resolves. Repair native validation precedence if it proves otherwise.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %xx = cir.const #cir.int<0> : !i {strings.keep = @".str"::@child} cir.return } }' | not %circc translate > %t.NESTED-REFERENCE.stdout 2> %t.NESTED-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=NESTED-REFERENCE --input-file=%t.NESTED-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED-REFERENCE.stdout
+# NESTED-REFERENCE: error: retained strings support only exact flat global addresses{{$}}
+
+# Intent (ROOT-LOCATION): Root operation location metadata is outside ordinary symbol-use attribute traversal.
+# Evidence: N-LOC; A2-REFS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Must explicitly inspect module location as well as module attr dictionary; serialization in API helper may omit debug locations.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} } loc(fused<@".str">[unknown])' | not %circc translate > %t.ROOT-LOCATION.stdout 2> %t.ROOT-LOCATION.stderr
+# RUN: FileCheck %s --check-prefix=ROOT-LOCATION --input-file=%t.ROOT-LOCATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ROOT-LOCATION.stdout
+# ROOT-LOCATION: error: array backing symbols cannot be referenced by location metadata{{$}}
+
+# Intent (OP-LOCATION): Location-only symbol reference on a scalar operation must block retained-literal renaming.
+# Evidence: N-LOC; A2-REFS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Do not count an unrelated unknown attribute/unsupported op failure as location proof. Block-argument location is a safe builder subcase of API29.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %xx = cir.const #cir.int<0> : !i loc(fused<@".str">[unknown]) cir.return } }' | not %circc translate > %t.OP-LOCATION.stdout 2> %t.OP-LOCATION.stderr
+# RUN: FileCheck %s --check-prefix=OP-LOCATION --input-file=%t.OP-LOCATION.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.OP-LOCATION.stdout
+# OP-LOCATION: error: array backing symbols cannot be referenced by location metadata{{$}}
+
+# Intent (NESTED-SCOPE): Do not rename when successful enumeration could omit a nested symbol-table scope.
+# Evidence: N-SYMBOL; A2-REFS; S-NAME. Preferred layer: project-preflight.
+# Precedence/capture obligation: Refuse nested table before mutation. A later unsupported-top-level-module error alone is insufficient evidence that hidden uses were preflighted.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} module @nested attributes {strings.keep = @".str"} {} }' | not %circc translate > %t.NESTED-SCOPE.stdout 2> %t.NESTED-SCOPE.stderr
+# RUN: FileCheck %s --check-prefix=NESTED-SCOPE --input-file=%t.NESTED-SCOPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.NESTED-SCOPE.stdout
+# NESTED-SCOPE: error: nested symbol tables are unsupported during array initializer preflight{{$}}
+
+# Intent (GLOBAL-VIEW): Constant-address global pointer initializers stay deferred and cannot be rewritten under literal naming.
+# Evidence: N-VIEW; N-SYMBOL; S-NAME. Preferred layer: project-preflight.
+# Precedence/capture obligation: Require retained-literal non-GetGlobal-use refusal before scalar GlobalView conversion. Later generic unsupported-constant failure only covers the deferred operation, not the rename proof.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.global external @pointer = #cir.global_view<@".str", [0 : i32]> : !sp }' | not %circc translate > %t.GLOBAL-VIEW.stdout 2> %t.GLOBAL-VIEW.stderr
+# RUN: FileCheck %s --check-prefix=GLOBAL-VIEW --input-file=%t.GLOBAL-VIEW.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GLOBAL-VIEW.stdout
+# GLOBAL-VIEW: error: retained strings support only exact flat global addresses{{$}}
+
+# Intent (ALIAS-REFERENCE): Array alias reference to the literal stays outside exact flat GetGlobal uses.
+# Evidence: N-GLOBAL; N-SYMBOL; S-NAME. Preferred layer: project-preflight.
+# Precedence/capture obligation: Alias has no initializer or regions, satisfying native GlobalOp alias verifier. Require preflight refusal, not later ordinary alias metadata guard.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.global external @literal_alias alias(@".str") : !a }' | not %circc translate > %t.ALIAS-REFERENCE.stdout 2> %t.ALIAS-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=ALIAS-REFERENCE --input-file=%t.ALIAS-REFERENCE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ALIAS-REFERENCE.stdout
+# ALIAS-REFERENCE: error: retained strings support only exact flat global addresses{{$}}
+
+# Intent (GETGLOBAL-TYPE): Native GetGlobal checks exact referenced object type before translation.
+# Evidence: N-GETGLOBAL. Preferred layer: native-operation-verifier.
+# Precedence/capture obligation: This is native verifier precedence, not proof of the project array-address type guard. API does not fabricate a module violating this invariant.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %gg = cir.get_global @".str" : !cir.ptr<!cir.array<!s x 4>> cir.return } }' | not %circc translate > %t.GETGLOBAL-TYPE.stdout 2> %t.GETGLOBAL-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=GETGLOBAL-TYPE --input-file=%t.GETGLOBAL-TYPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETGLOBAL-TYPE.stdout
+# GETGLOBAL-TYPE: error: 'cir.get_global' op result type pointee type ''!cir.array<!cir.int<s, 8> x 4>'' does not match type '!cir.array<!cir.int<s, 8> x 5>' of the global @.str{{$}}
+
+# Intent (GETGLOBAL-ATTR): An exact literal address may not carry unknown flags/metadata.
+# Evidence: N-GETGLOBAL; A2-USERS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Exact symbol/type otherwise valid; project unflagged-address whitelist should reject. Native thread_local/static_local mismatches are not used as project guard stand-ins.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %gg = cir.get_global @".str" : !ap {strings.extra = true} cir.return } }' | not %circc translate > %t.GETGLOBAL-ATTR.stdout 2> %t.GETGLOBAL-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=GETGLOBAL-ATTR --input-file=%t.GETGLOBAL-ATTR.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.GETGLOBAL-ATTR.stdout
+# GETGLOBAL-ATTR: error: unsupported array global-address attributes{{$}}
+
+# Intent (ARRAY-POINTER-ESCAPE): Literal array pointer cannot escape into a general scalar operation.
+# Evidence: A2-USERS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Native ptr_to_bool accepts pointers; project array users allow only checked decay/GetElement.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %gg = cir.get_global @".str" : !ap %bb = cir.cast ptr_to_bool %gg : !ap -> !cir.bool cir.return } }' | not %circc translate > %t.ARRAY-POINTER-ESCAPE.stdout 2> %t.ARRAY-POINTER-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-POINTER-ESCAPE --input-file=%t.ARRAY-POINTER-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-POINTER-ESCAPE.stdout
+# ARRAY-POINTER-ESCAPE: error: array storage addresses may be used only by checked array decay or cir.get_element; array values, copies, and escaping array pointers are not supported{{$}}
+
+# Intent (WRONG-DECAY-ELEMENT): A scalar pointer decay must preserve the exact byte element type.
+# Evidence: N-CAST; A2-USERS; S-NAME. Preferred layer: project.
+# Precedence/capture obligation: Native decay checks pointer kinds/default address-space agreement, not signed pointee identity. Project must reject this shape.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %gg = cir.get_global @".str" : !ap %ee = cir.cast array_to_ptrdecay %gg : !ap -> !cir.ptr<!u> cir.return } }' | not %circc translate > %t.WRONG-DECAY-ELEMENT.stdout 2> %t.WRONG-DECAY-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=WRONG-DECAY-ELEMENT --input-file=%t.WRONG-DECAY-ELEMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.WRONG-DECAY-ELEMENT.stdout
+# WRONG-DECAY-ELEMENT: error: array element addresses require direct local/global array storage and an exact default-address-space element pointer result{{$}}
+
+# Intent (A2-BACKING-ESCAPE): String admission must not weaken fully consumed __const.* backing proof.
+# Evidence: A2-COPY; A2-REFS. Preferred layer: project-A2.
+# Precedence/capture obligation: String payload valid, but source address has a noncopy use and must remain rejected; never retain/rename this __const.* as a .str escape hatch.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg to %aa : !ap %ee = cir.cast array_to_ptrdecay %gg : !ap -> !sp cir.return } }' | not %circc translate > %t.A2-BACKING-ESCAPE.stdout 2> %t.A2-BACKING-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=A2-BACKING-ESCAPE --input-file=%t.A2-BACKING-ESCAPE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-BACKING-ESCAPE.stdout
+# A2-BACKING-ESCAPE: error: array backing addresses may be used only as consumed initializer-copy sources{{$}}
+
+# Intent (A2-VOLATILE): String initializer-copy still rejects volatile flags.
+# Evidence: A2-COPY; N-COPY. Preferred layer: project-A2.
+# Precedence/capture obligation: Native volatile copy is valid; project copy flags preflight rejects before expansion.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg to %aa volatile : !ap cir.return } }' | not %circc translate > %t.A2-VOLATILE.stdout 2> %t.A2-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=A2-VOLATILE --input-file=%t.A2-VOLATILE.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-VOLATILE.stdout
+# A2-VOLATILE: error: array initializer copies do not support flags or metadata{{$}}
+
+# Intent (A2-TAIL-PADDING): Array copy with skip_tail_padding fails native record-only verifier.
+# Evidence: N-COPY. Preferred layer: native-operation-verifier.
+# Precedence/capture obligation: Native CopyOp requires a record pointee for this flag. Preserve that precedence; do not call this a project copy-flag guard test.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg to %aa skip_tail_padding : !ap cir.return } }' | not %circc translate > %t.A2-TAIL-PADDING.stdout 2> %t.A2-TAIL-PADDING.stderr
+# RUN: FileCheck %s --check-prefix=A2-TAIL-PADDING --input-file=%t.A2-TAIL-PADDING.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-TAIL-PADDING.stdout
+# A2-TAIL-PADDING: error: skip_tail_padding is only valid for record pointee types{{$}}
+
+# Intent (A2-COPY-ALIGNMENT): A natural byte backing cannot prove source alignment16 from a copy-attribute promise.
+# Evidence: A2-COPY; A2-ALIGN. Preferred layer: project-A2.
+# Precedence/capture obligation: The copy attribute is a promise checked against actual backing storage guarantee, not a storage request; no global align16 or invalid small alloca confounds it.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg align(16) to %aa : !ap cir.return } }' | not %circc translate > %t.A2-COPY-ALIGNMENT.stdout 2> %t.A2-COPY-ALIGNMENT.stderr
+# RUN: FileCheck %s --check-prefix=A2-COPY-ALIGNMENT --input-file=%t.A2-COPY-ALIGNMENT.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-COPY-ALIGNMENT.stdout
+# A2-COPY-ALIGNMENT: error: array initializer copy alignment exceeds proven array storage alignment or is not a positive power of two{{$}}
+
+# Intent (COPY-FROM-RETAINED): Retained .str is not the consumed __const.* initializer-copy vocabulary.
+# Evidence: A2-COPY; S-NAME. Preferred layer: project-A2.
+# Precedence/capture obligation: No general copy relaxation just because retained string bytes are valid; A2 synthetic backing prefix/proof remains unchanged.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @".str" : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.COPY-FROM-RETAINED.stdout 2> %t.COPY-FROM-RETAINED.stderr
+# RUN: FileCheck %s --check-prefix=COPY-FROM-RETAINED --input-file=%t.COPY-FROM-RETAINED.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COPY-FROM-RETAINED.stdout
+# COPY-FROM-RETAINED: error: array initializer copies require an immutable private synthetic backing definition without ABI or metadata attributes{{$}}
+
+# Intent (A2-PRIOR-DECAY): Destination address must not be used before its one initialization copy.
+# Evidence: A2-COPY. Preferred layer: project-A2.
+# Precedence/capture obligation: Even an unused prior decay fails the dominance obligation; do not move initialization to alloca hoisting.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap %ee = cir.cast array_to_ptrdecay %aa : !ap -> !sp cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.A2-PRIOR-DECAY.stdout 2> %t.A2-PRIOR-DECAY.stderr
+# RUN: FileCheck %s --check-prefix=A2-PRIOR-DECAY --input-file=%t.A2-PRIOR-DECAY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-PRIOR-DECAY.stdout
+# A2-PRIOR-DECAY: error: array initialization must dominate every destination address use{{$}}
+
+# Intent (A2-SECOND-COPY): One init alloca cannot have two whole-array initialization copies.
+# Evidence: A2-COPY. Preferred layer: project-A2.
+# Precedence/capture obligation: Depending traversal, first destination-use proof or second plan-consumption check rejects. Capture the actual specific A2 guard.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg to %aa : !ap cir.copy %gg to %aa : !ap cir.return } }' | not %circc translate > %t.A2-SECOND-COPY.stdout 2> %t.A2-SECOND-COPY.stderr
+# RUN: FileCheck %s --check-prefix=A2-SECOND-COPY --input-file=%t.A2-SECOND-COPY.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-SECOND-COPY.stdout
+# A2-SECOND-COPY: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (A2-ARRAY-LOAD): Admitted StringAttr initializer is not permission for array SSA values.
+# Evidence: A2-COPY; A2-USERS. Preferred layer: project-A2.
+# Precedence/capture obligation: Native aggregate load exists; A2 destination-use/array-value guard rejects before EmitC array assignment.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private @__const.strings_guard = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.func @f() { %aa = cir.alloca "cells" align(1) init : !ap %gg = cir.get_global @__const.strings_guard : !ap cir.copy %gg to %aa : !ap %vv = cir.load %aa : !ap, !a cir.return } }' | not %circc translate > %t.A2-ARRAY-LOAD.stdout 2> %t.A2-ARRAY-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=A2-ARRAY-LOAD --input-file=%t.A2-ARRAY-LOAD.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.A2-ARRAY-LOAD.stdout
+# A2-ARRAY-LOAD: error: array initializer destination has another whole-array or unsupported address use{{$}}
+
+# Intent (ARRAY-CONSTANT-SSA): StringAttr is admitted only as checked storage initialization, not arbitrary scalar LiteralOp conversion.
+# Evidence: A2-USERS. Preferred layer: project.
+# Precedence/capture obligation: Native ConstantOp accepts ConstArrayAttr; project array-result admission must reject this unused array SSA constant too.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.func @f() { %vv = cir.const #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a cir.return } }' | not %circc translate > %t.ARRAY-CONSTANT-SSA.stdout 2> %t.ARRAY-CONSTANT-SSA.stderr
+# RUN: FileCheck %s --check-prefix=ARRAY-CONSTANT-SSA --input-file=%t.ARRAY-CONSTANT-SSA.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.ARRAY-CONSTANT-SSA.stdout
+# ARRAY-CONSTANT-SSA: error: only direct local/global storage may produce array addresses; array SSA values and other pointers to arrays are not supported{{$}}
+
+# Intent (PUBLIC-NAME): A public StringAttr global still obeys the existing source identifier policy.
+# Evidence: S-NAME; P-IDENT. Preferred layer: project.
+# Precedence/capture obligation: Legal quoted MLIR name, invalid output identifier; require existing specific name failure.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.global constant external @"public.bad" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a }' | not %circc translate > %t.PUBLIC-NAME.stdout 2> %t.PUBLIC-NAME.stderr
+# RUN: FileCheck %s --check-prefix=PUBLIC-NAME --input-file=%t.PUBLIC-NAME.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.PUBLIC-NAME.stdout
+# PUBLIC-NAME: error: global name is not a valid C++ identifier{{$}}
+
+# Intent (COMMON-VDIGITS): The common v<digits> guard still applies when literal renaming succeeds on the clone.
+# Evidence: P-IDENT. Preferred layer: project.
+# Precedence/capture obligation: Source v123 remains forbidden; do not bypass the common output-local collision guard.
+# RUN: echo '!s = !cir.int<s, 8> !u = !cir.int<u, 8> !i = !cir.int<s, 32> !a = !cir.array<!s x 5> !ap = !cir.ptr<!a> !sp = !cir.ptr<!s> module { cir.global "private" constant cir_private dso_local @".str" = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a {alignment = 1 : i64} cir.global external @v123 = #cir.const_array<"abcd" : !cir.array<!s x 4>, trailing_zeros> : !a }' | not %circc translate > %t.COMMON-VDIGITS.stdout 2> %t.COMMON-VDIGITS.stderr
+# RUN: FileCheck %s --check-prefix=COMMON-VDIGITS --input-file=%t.COMMON-VDIGITS.stderr
+# RUN: FileCheck %s --check-prefix=EMPTY --allow-empty --input-file=%t.COMMON-VDIGITS.stdout
+# COMMON-VDIGITS: error: source symbol 'v123' conflicts with generated local names{{$}}

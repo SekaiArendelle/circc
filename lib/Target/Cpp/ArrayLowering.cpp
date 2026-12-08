@@ -10,14 +10,17 @@
 #include "mlir/IR/AttrTypeSubElements.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/SymbolTable.h"
+#include "mlir/IR/Verifier.h"
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
 
 #include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -173,8 +176,41 @@ checkArrayInitializer(mlir::Attribute attribute, cir::ArrayType array,
   if (!list || list.getType() != array) {
     context->emitError(
         "array initializer requires matching #cir.zero or a typed primitive "
-        "constant list");
+        "constant list or byte string");
     return mlir::failure();
+  }
+  // The native verifier checks only the outer element's integer width for a
+  // StringAttr. The payload is already decoded bytes, and its type describes
+  // the explicit prefix, not the complete storage object.
+  if (auto string = mlir::dyn_cast<mlir::StringAttr>(list.getElts())) {
+    auto element = mlir::dyn_cast<cir::IntType>(array.getElementType());
+    auto prefixType = mlir::dyn_cast<cir::ArrayType>(string.getType());
+    if (!element || element.isBitInt() || element.getWidth() != 8 ||
+        !prefixType || prefixType.getElementType() != element ||
+        prefixType.getSize() != string.size()) {
+      context->emitError(
+          "byte-string initializers require fundamental s8/u8 storage and "
+          "an exactly typed prefix array matching the decoded byte count");
+      return mlir::failure();
+    }
+    int suffix = list.getTrailingZerosNum();
+    if (suffix < 0 || string.size() > array.getSize() ||
+        static_cast<uint64_t>(suffix) != array.getSize() - string.size()) {
+      context->emitError(
+          "byte-string initializers require a nonnegative exact zero suffix "
+          "and a decoded byte count within the storage extent");
+      return mlir::failure();
+    }
+    // Interpret raw bits with the checked CIR element's signedness. In
+    // particular, signed high bytes must print as negative numeric tokens.
+    // Work and allocation depend only on the explicit payload, never suffix.
+    llvm::SmallVector<mlir::Attribute> bytes;
+    bytes.reserve(string.size());
+    for (char byte : string.getValue())
+      bytes.push_back(cir::IntAttr::get(
+          element, llvm::APInt(8, static_cast<unsigned char>(byte))));
+    return ArrayInitializer{mlir::ArrayAttr::get(array.getContext(), bytes),
+                            static_cast<uint64_t>(suffix)};
   }
   auto prefix = mlir::dyn_cast<mlir::ArrayAttr>(list.getElts());
   // Do not add an int suffix to size_t or narrow the extent to int. The pinned
@@ -185,7 +221,7 @@ checkArrayInitializer(mlir::Attribute attribute, cir::ArrayType array,
       static_cast<uint64_t>(suffix) != array.getSize() - prefix.size()) {
     context->emitError(
         "array initializer requires a nonnegative exact zero suffix and a "
-        "list whose count matches its extent; string lists are unsupported");
+        "list whose count matches its extent");
     return mlir::failure();
   }
   for (mlir::Attribute value : prefix)
@@ -608,12 +644,60 @@ preflightArrayInitializationCopy(cir::CopyOp copy,
   return mlir::success();
 }
 
-bool referencesArrayBacking(mlir::Attribute attribute, llvm::StringRef name) {
+bool referencesArraySymbol(mlir::Attribute attribute, llvm::StringRef name) {
   bool found = false;
   attribute.walk([&](mlir::SymbolRefAttr reference) {
     found |= reference.getRootReference().getValue() == name;
   });
   return found;
+}
+
+// SymbolTable enumeration and replacement stop at nested symbol tables, and
+// unknown region operations cannot establish a scope contract for this slice.
+mlir::LogicalResult checkFlatArraySymbolScope(mlir::ModuleOp preparedModule) {
+  auto scopes = preparedModule.walk([&](mlir::Operation *operation) {
+    if (operation != preparedModule.getOperation() &&
+        operation->hasTrait<mlir::OpTrait::SymbolTable>()) {
+      operation->emitError(
+          "nested symbol tables are unsupported during array initializer "
+          "preflight");
+      return mlir::WalkResult::interrupt();
+    }
+    if (!operation->isRegistered() && operation->getNumRegions() != 0) {
+      operation->emitError(
+          "unknown region scopes are unsupported during array symbol "
+          "preflight");
+      return mlir::WalkResult::interrupt();
+    }
+    return mlir::WalkResult::advance();
+  });
+  return mlir::failure(scopes.wasInterrupted());
+}
+
+// These references lie outside the native symbol-use enumeration. Both
+// erasing a consumed initializer backing and renaming retained literal storage
+// require this same proof. Keep operation and block-argument locations
+// explicit.
+mlir::LogicalResult checkArraySymbolMetadata(mlir::ModuleOp preparedModule,
+                                             llvm::StringRef name,
+                                             mlir::Operation *context) {
+  if (referencesArraySymbol(preparedModule->getAttrDictionary(), name))
+    return context->emitError(
+        "array backing symbols cannot be referenced by module metadata");
+  auto locations = preparedModule.walk([&](mlir::Operation *operation) {
+    bool references = referencesArraySymbol(operation->getLoc(), name);
+    for (mlir::Region &region : operation->getRegions())
+      for (mlir::Block &block : region)
+        for (mlir::BlockArgument argument : block.getArguments())
+          references |= referencesArraySymbol(argument.getLoc(), name);
+    if (references) {
+      operation->emitError(
+          "array backing symbols cannot be referenced by location metadata");
+      return mlir::WalkResult::interrupt();
+    }
+    return mlir::WalkResult::advance();
+  });
+  return mlir::failure(locations.wasInterrupted());
 }
 
 mlir::LogicalResult preflightArrayInitializers(mlir::ModuleOp preparedModule,
@@ -631,19 +715,7 @@ mlir::LogicalResult preflightArrayInitializers(mlir::ModuleOp preparedModule,
   if (plan.copies.empty())
     return mlir::success();
 
-  // getSymbolUses deliberately stops at nested symbol tables. Reject them in
-  // this vocabulary so a successful enumeration cannot miss a hidden scope.
-  auto scopes = preparedModule.walk([&](mlir::Operation *operation) {
-    if (operation != preparedModule.getOperation() &&
-        operation->hasTrait<mlir::OpTrait::SymbolTable>()) {
-      operation->emitError(
-          "nested symbol tables are unsupported during array initializer "
-          "preflight");
-      return mlir::WalkResult::interrupt();
-    }
-    return mlir::WalkResult::advance();
-  });
-  if (scopes.wasInterrupted())
+  if (mlir::failed(checkFlatArraySymbolScope(preparedModule)))
     return mlir::failure();
   for (cir::GlobalOp global : plan.backings) {
     auto uses = mlir::SymbolTable::getSymbolUses(global, preparedModule);
@@ -661,29 +733,8 @@ mlir::LogicalResult preflightArrayInitializers(mlir::ModuleOp preparedModule,
             "every array backing symbol use must be a consumed initializer "
             "address");
     }
-    // Module attributes are outside the region traversed by getSymbolUses;
-    // locations are also outside its attribute dictionary walk. Conservatively
-    // reject references there, rather than erasing their referent.
-    if (referencesArrayBacking(preparedModule->getAttrDictionary(),
-                               global.getSymName()))
-      return global.emitError(
-          "array backing symbols cannot be referenced by module metadata");
-    auto locations = preparedModule.walk([&](mlir::Operation *operation) {
-      bool references =
-          referencesArrayBacking(operation->getLoc(), global.getSymName());
-      for (mlir::Region &region : operation->getRegions())
-        for (mlir::Block &block : region)
-          for (mlir::BlockArgument argument : block.getArguments())
-            references |=
-                referencesArrayBacking(argument.getLoc(), global.getSymName());
-      if (references) {
-        operation->emitError(
-            "array backing symbols cannot be referenced by location metadata");
-        return mlir::WalkResult::interrupt();
-      }
-      return mlir::WalkResult::advance();
-    });
-    if (locations.wasInterrupted())
+    if (mlir::failed(checkArraySymbolMetadata(preparedModule,
+                                              global.getSymName(), global)))
       return mlir::failure();
   }
   for (cir::GetGlobalOp address : plan.addresses)
@@ -695,6 +746,216 @@ mlir::LogicalResult preflightArrayInitializers(mlir::ModuleOp preparedModule,
             "array backing addresses may be used only as consumed "
             "initializer-copy sources");
     }
+  return mlir::success();
+}
+
+bool isRetainedStringName(llvm::StringRef name) {
+  if (name == ".str")
+    return true;
+  if (!name.consume_front(".str.") || name.empty() || name.front() < '1' ||
+      name.front() > '9')
+    return false;
+  // Recognize canonical positive decimal spelling without narrowing/parsing
+  // its value. Leading zeroes, signs, and additional punctuation are excluded.
+  return llvm::all_of(name.drop_front(), [](char character) {
+    return character >= '0' && character <= '9';
+  });
+}
+
+mlir::LogicalResult checkRetainedStringDefinition(cir::GlobalOp global) {
+  if (global->getNumOperands() != 0 || global->getNumResults() != 0 ||
+      global->getNumSuccessors() != 0 || global->getNumRegions() != 2 ||
+      global.getLinkage() != cir::GlobalLinkageKind::PrivateLinkage ||
+      !global.getSymVisibility() || *global.getSymVisibility() != "private" ||
+      !global.getConstant() || !global.getInitialValue() ||
+      global.getGlobalVisibility() != cir::VisibilityKind::Default ||
+      global.getComdat() || global.getAddrSpace() || global.getTlsModel() ||
+      global.getDynTlsRefs() || global.getStaticLocalGuard() ||
+      global.getAst() || global.getSection() || global.getAnnotations() ||
+      global.getAliasee() || !global.getCtorRegion().empty() ||
+      !global.getDtorRegion().empty() ||
+      !hasOnlyAttributes(global,
+                         {"sym_name", "sym_type", "sym_visibility",
+                          "global_visibility", "linkage", "constant", "comdat",
+                          "dso_local", "initial_value", "alignment"}))
+    return global.emitError(
+        "retained strings require immutable private definitions without "
+        "unsupported ABI or metadata attributes");
+  // dso_local is ordinary producer metadata; lowerGlobal's existing policy
+  // lets recompilation choose binding. False default UnitProps are allowed.
+  auto array = mlir::dyn_cast<cir::ArrayType>(global.getSymType());
+  auto element = array ? mlir::dyn_cast<cir::IntType>(array.getElementType())
+                       : cir::IntType{};
+  if (!element || element.isBitInt() || element.getWidth() != 8)
+    return global.emitError(
+        "retained strings require positive fundamental s8/u8 array storage");
+  mlir::Attribute initializer = *global.getInitialValue();
+  auto list = mlir::dyn_cast<cir::ConstArrayAttr>(initializer);
+  if (!mlir::isa<cir::ZeroAttr>(initializer) &&
+      (!list || !mlir::isa<mlir::StringAttr>(list.getElts())))
+    return global.emitError(
+        "retained strings require a checked byte-string or zero initializer");
+  // Includes exact outer/storage type, positive extent/bytes, prefix/count,
+  // conventional layout, and the unchanged bounded alignment checks.
+  return checkArrayGlobal(global);
+}
+
+struct RetainedStringPlan {
+  struct Literal {
+    cir::GlobalOp global;
+    mlir::StringAttr oldName;
+    mlir::StringAttr newName;
+    llvm::SmallVector<cir::GetGlobalOp> addresses;
+  };
+  llvm::SmallVector<Literal> literals;
+};
+
+mlir::LogicalResult preflightRetainedStrings(mlir::ModuleOp preparedModule,
+                                             mlir::ModuleOp sourceModule,
+                                             RetainedStringPlan &plan) {
+  for (cir::GlobalOp global : preparedModule.getOps<cir::GlobalOp>()) {
+    if (!isRetainedStringName(global.getSymName()))
+      continue;
+    if (mlir::failed(checkRetainedStringDefinition(global)))
+      return mlir::failure();
+    if (mlir::SymbolTable::lookupSymbolIn(
+            preparedModule, global.getSymName()) != global.getOperation())
+      return global.emitError("retained string name must resolve uniquely");
+    plan.literals.push_back({global, global.getSymNameAttr(), {}, {}});
+  }
+  if (plan.literals.empty())
+    return mlir::success();
+  // Native SymbolTable construction silently skips duplicate names. Prove
+  // uniqueness in its flat scope before relying on its rename lookup asserts.
+  llvm::StringSet<> reserved;
+  for (mlir::Operation &operation : preparedModule.getBody()->getOperations())
+    if (auto symbol = operation.getAttrOfType<mlir::StringAttr>(
+            mlir::SymbolTable::getSymbolAttrName()))
+      if (!reserved.insert(symbol.getValue()).second)
+        return operation.emitError(
+            "retained string renaming requires unique symbol names");
+  if (mlir::failed(checkFlatArraySymbolScope(preparedModule)))
+    return mlir::failure();
+
+  for (auto &entry : plan.literals) {
+    if (mlir::failed(checkArraySymbolMetadata(
+            preparedModule, entry.oldName.getValue(), entry.global)))
+      return mlir::failure();
+    auto uses = mlir::SymbolTable::getSymbolUses(entry.global, preparedModule);
+    if (!uses)
+      return entry.global.emitError(
+          "cannot enumerate all retained string uses");
+    auto reference = mlir::FlatSymbolRefAttr::get(entry.oldName);
+    for (const mlir::SymbolTable::SymbolUse &use : *uses) {
+      auto address = mlir::dyn_cast<cir::GetGlobalOp>(use.getUser());
+      if (!address || address->getNumOperands() != 0 ||
+          address->getNumResults() != 1 || address->getNumRegions() != 0 ||
+          address->getNumSuccessors() != 0 ||
+          !mlir::isa<cir::PointerType>(address->getResult(0).getType()) ||
+          use.getSymbolRef() != reference ||
+          address.getNameAttr() != reference ||
+          mlir::SymbolTable::lookupNearestSymbolFrom<cir::GlobalOp>(
+              address, reference) != entry.global)
+        return use.getUser()->emitError(
+            "retained strings support only exact flat global addresses");
+      // This checks flags/metadata, default/exact pointer type and every SSA
+      // storage use. Unused addresses and definitions need no erasure proof.
+      if (mlir::failed(checkArrayGetGlobal(address)))
+        return mlir::failure();
+      entry.addresses.push_back(address);
+    }
+    // Also reject candidate names hidden as nested reference components in
+    // arbitrary attrs. Native per-symbol enumeration matches reference roots.
+    auto attributes = preparedModule.walk([&](mlir::Operation *operation) {
+      if (referencesArraySymbol(operation->getAttrDictionary(),
+                                entry.oldName.getValue()) &&
+          !llvm::is_contained(entry.addresses,
+                              mlir::dyn_cast<cir::GetGlobalOp>(operation))) {
+        operation->emitError(
+            "retained string references must be checked global addresses");
+        return mlir::WalkResult::interrupt();
+      }
+      return mlir::WalkResult::advance();
+    });
+    if (attributes.wasInterrupted())
+      return mlir::failure();
+  }
+
+  // Include original source identities erased by earlier object preparation,
+  // as well as every current symbol and every name selected in this plan.
+  for (mlir::ModuleOp scope : {sourceModule, preparedModule})
+    scope.walk([&](mlir::Operation *operation) {
+      if (auto symbol = operation->getAttrOfType<mlir::StringAttr>(
+              mlir::SymbolTable::getSymbolAttrName()))
+        reserved.insert(symbol.getValue());
+    });
+  // This fixed family is disjoint from circc_record_ and
+  // circc_array_storage_, the required support names, and v<digits>. It has
+  // no leading underscore or language keywords, in any supported output mode.
+  uint64_t next = 0;
+  for (auto &entry : plan.literals) {
+    for (;;) {
+      if (next == std::numeric_limits<uint64_t>::max())
+        return entry.global.emitError("retained string name space exhausted");
+      std::string name = "circc_string_" + std::to_string(next++);
+      if (reserved.insert(name).second) {
+        entry.newName =
+            mlir::StringAttr::get(preparedModule.getContext(), name);
+        break;
+      }
+    }
+  }
+  return mlir::success();
+}
+
+mlir::LogicalResult applyRetainedStringNames(mlir::ModuleOp preparedModule,
+                                             RetainedStringPlan &plan) {
+  if (plan.literals.empty())
+    return mlir::success();
+  // Construct only after initializer copy expansion/erasures. Native rename
+  // asserts both lookup identities and destination availability; check them
+  // for the complete plan before changing any name. Do not use insert/uniquing
+  // or manually replace the name property instead of native reference updates.
+  mlir::SymbolTable symbols(preparedModule);
+  for (auto &entry : plan.literals)
+    if (entry.global.getSymNameAttr() != entry.oldName ||
+        symbols.lookup(entry.oldName) != entry.global.getOperation() ||
+        symbols.lookup(entry.newName))
+      return entry.global.emitError(
+          "retained string rename plan became invalid");
+  for (auto &entry : plan.literals) {
+    if (mlir::failed(
+            symbols.rename(entry.global.getOperation(), entry.newName)))
+      return entry.global.emitError(
+          "could not rename every retained string use");
+    entry.global.setLinkageAttr(cir::GlobalLinkageKindAttr::get(
+        preparedModule.getContext(), cir::GlobalLinkageKind::InternalLinkage));
+    // Retain constant/private visibility/dso_local/alignment and the original
+    // initializer. Each surviving global remains one object; never pool bytes.
+  }
+  for (auto &entry : plan.literals) {
+    if (symbols.lookup(entry.oldName) ||
+        symbols.lookup(entry.newName) != entry.global.getOperation() ||
+        !mlir::SymbolTable::symbolKnownUseEmpty(entry.oldName,
+                                                preparedModule) ||
+        mlir::failed(checkArraySymbolMetadata(
+            preparedModule, entry.oldName.getValue(), entry.global)))
+      return entry.global.emitError("old retained string references remain");
+    auto references = preparedModule.walk([&](mlir::Operation *operation) {
+      return referencesArraySymbol(operation->getAttrDictionary(),
+                                   entry.oldName.getValue())
+                 ? mlir::WalkResult::interrupt()
+                 : mlir::WalkResult::advance();
+    });
+    if (references.wasInterrupted())
+      return entry.global.emitError("old retained string attribute reference");
+    auto reference = mlir::FlatSymbolRefAttr::get(entry.newName);
+    for (cir::GetGlobalOp address : entry.addresses)
+      if (address.getNameAttr() != reference ||
+          mlir::SymbolTable::lookupNearestSymbolFrom<cir::GlobalOp>(
+              address, reference) != entry.global)
+        return address.emitError("retained string address identity changed");
+  }
   return mlir::success();
 }
 
@@ -848,9 +1109,14 @@ convertArrayGlobalInitializer(cir::GlobalOp global, mlir::OpBuilder &builder) {
       mlir::emitc::OpaqueAttr::get(builder.getContext(), text));
 }
 
-mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule) {
+mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule,
+                                  mlir::ModuleOp sourceModule) {
   ArrayInitializationPlan initialization;
-  if (mlir::failed(preflightArrayInitializers(preparedModule, initialization)))
+  RetainedStringPlan strings;
+  if (mlir::failed(
+          preflightArrayInitializers(preparedModule, initialization)) ||
+      mlir::failed(
+          preflightRetainedStrings(preparedModule, sourceModule, strings)))
     return mlir::failure();
   llvm::SmallVector<cir::GetElementOp> elements;
   // Validate the whole clone, including unused storage and unreachable blocks,
@@ -870,7 +1136,7 @@ mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule) {
   });
   if (result.wasInterrupted())
     return mlir::failure();
-  // No mutation or symbol erasure occurs before both complete preflights.
+  // No mutation occurs before both symbol plans and all array-use checks.
   // The stores and zero loops replace each copy in situ; only allocas may be
   // hoisted later. In particular a loop-body initializer executes per entry.
   for (const auto &entry : initialization.copies)
@@ -885,6 +1151,8 @@ mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule) {
       return global.emitError("unconsumed array backing symbol use");
     global.erase();
   }
+  if (mlir::failed(applyRetainedStringNames(preparedModule, strings)))
+    return mlir::failure();
   for (cir::GetElementOp element : elements) {
     mlir::OpBuilder builder(element);
     auto decay = cir::CastOp::create(
@@ -896,6 +1164,8 @@ mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule) {
     element.getResult().replaceAllUsesWith(stride.getResult());
     element.erase();
   }
+  if (!strings.literals.empty() && mlir::failed(mlir::verify(preparedModule)))
+    return mlir::failure();
   return mlir::success();
 }
 

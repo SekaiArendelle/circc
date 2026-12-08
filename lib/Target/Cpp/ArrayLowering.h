@@ -32,9 +32,10 @@ mlir::FailureOr<mlir::Type> convertArrayStorageType(mlir::Type type,
                                                     mlir::Operation *context,
                                                     mlir::OpBuilder &builder);
 
-/// Convert matching #cir.zero or an exactly typed, finite primitive constant
-/// list to a portable brace initializer, omitting a checked zero suffix. This
-/// attribute is valid only in a global initializer, never a scalar LiteralOp.
+/// Convert matching #cir.zero, an exactly typed finite primitive list, or a
+/// checked fundamental s8/u8 byte string to a numeric brace initializer,
+/// omitting an exact zero suffix. This attribute is valid only in a global
+/// initializer, never a scalar LiteralOp.
 mlir::FailureOr<mlir::Attribute>
 convertArrayGlobalInitializer(cir::GlobalOp global, mlir::OpBuilder &builder);
 
@@ -44,9 +45,15 @@ convertArrayGlobalInitializer(cir::GlobalOp global, mlir::OpBuilder &builder);
 /// preparation preflight/hoisting. Also preflight and replace proven synthetic
 /// backing-global initializer copies, in place, with scalar stores and bounded
 /// zero-fill loops. Consume a backing symbol only if every enumerated use is
-/// part of these chains. sourceModule borrowed by the public API must never be
-/// passed here.
-mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule);
+/// part of these chains. Independently plan and rename only checked immutable
+/// private .str/.str.N byte-array definitions to internal storage identities;
+/// retain each object and every checked decay/element address. Complete both
+/// plans and array-use validation before mutating preparedModule. sourceModule
+/// is borrowed read-only to reserve all original symbol names, including those
+/// erased by earlier object preparation. It must never be used as the mutable
+/// preparedModule argument.
+mlir::LogicalResult prepareArrays(mlir::ModuleOp preparedModule,
+                                  mlir::ModuleOp sourceModule);
 
 /// Emit private native structs for align(16) local arrays. Each struct has one
 /// aligned native ArrayType field, and its lvalue MemberOp result is the same
